@@ -1,0 +1,443 @@
+import React, { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Edit3,
+  Image as ImageIcon,
+  QrCode,
+  Trash2,
+  X,
+  ZoomIn,
+} from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { getConditionTextClass, resolveAssetDisplayPhoto } from '../lib/assetPresets';
+import { formatDateTimeID } from '../lib/exportUtils';
+import { isSafeImageUrl } from '../lib/imageCompress';
+import {
+  ASSET_CONDITIONS,
+  type Asset,
+  type AssetCondition,
+} from '../types';
+import { AssetQRPreview, getAssetQRValue } from './AssetQRLabelModal';
+import { LightboxModal, type LightboxItem } from './LightboxModal';
+
+interface AssetDetailDrawerProps {
+  assetId: string | null;
+  onClose: () => void;
+  onEdit: (asset: Asset) => void;
+  onOpenQR: (asset: Asset) => void;
+  onReportIssue: (asset: Asset) => void;
+  onSelectTicket: (ticketId: string) => void;
+}
+
+export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
+  assetId,
+  onClose,
+  onEdit,
+  onOpenQR,
+  onReportIssue,
+  onSelectTicket,
+}) => {
+  const { assets, assetHistory, tickets, can, changeAssetCondition, deleteAsset } = useApp();
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [customLightboxItems, setCustomLightboxItems] = useState<LightboxItem[] | null>(null);
+  const [customLightboxIdx, setCustomLightboxIdx] = useState<number | null>(null);
+
+  const asset = assets.find((a) => a.id === assetId);
+
+  const linkedTickets = useMemo(() => {
+    if (!asset) return [];
+    const codeLower = asset.asset_code.toLowerCase();
+    const nameLower = asset.name.toLowerCase();
+    return tickets.filter(
+      (t) =>
+        t.asset_id === asset.id ||
+        (t.location_asset &&
+          (t.location_asset.toLowerCase().includes(codeLower) ||
+            t.location_asset.toLowerCase().includes(nameLower)))
+    );
+  }, [asset, tickets]);
+
+  const linkedAttachments = useMemo(() => {
+    const out: {
+      id: string;
+      url: string;
+      file_name: string;
+      attachment_type: string;
+      size_bytes: number;
+    }[] = [];
+    for (const t of linkedTickets) {
+      for (const att of t.attachments || []) {
+        out.push({
+          id: att.id,
+          url: att.preview_url,
+          file_name: `${t.ticket_code} · ${att.file_name}`,
+          attachment_type: att.attachment_type,
+          size_bytes: att.size_bytes,
+        });
+      }
+    }
+    return out;
+  }, [linkedTickets]);
+
+  const historyList = useMemo(
+    () => (asset ? assetHistory.filter((h) => h.asset_id === asset.id) : []),
+    [asset, assetHistory]
+  );
+
+  if (!assetId || !asset) return null;
+
+  const photoSrc = resolveAssetDisplayPhoto(asset);
+  const canEdit = can('assets', 'edit') || can('scan_asset', 'edit');
+  const canDelete = can('assets', 'delete');
+  const canLog = can('quick_log', 'create');
+
+  const handleDelete = async () => {
+    const ok = await deleteAsset(asset.id);
+    if (ok) onClose();
+  };
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Detail aset ${asset.asset_code}`}
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-xs"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                {asset.asset_code}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>{asset.category}</span>
+              <span aria-hidden="true">·</span>
+              <span className={`font-semibold ${getConditionTextClass(asset.condition)}`}>
+                {asset.condition}
+              </span>
+            </div>
+            <h2 className="mt-0.5 text-base sm:text-lg font-bold text-slate-900 dark:text-slate-50 leading-snug">
+              {asset.name}
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Tutup detail aset"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Action Strip */}
+        <div className="px-5 py-2.5 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {canLog && (
+              <button
+                type="button"
+                onClick={() => onReportIssue(asset)}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+              >
+                <AlertCircle className="w-3.5 h-3.5" />
+                <span>Catat Gangguan Aset Ini</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => onOpenQR(asset)}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+            >
+              <QrCode className="w-3.5 h-3.5" />
+              <span>Label QR</span>
+            </button>
+            {can('assets', 'edit') && (
+              <button
+                type="button"
+                onClick={() => onEdit(asset)}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Edit</span>
+              </button>
+            )}
+          </div>
+
+          {canDelete && (
+            confirmDelete ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleDelete()}
+                  className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium cursor-pointer"
+                >
+                  Ya, Hapus
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  className="min-h-[34px] px-2.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs cursor-pointer"
+                >
+                  Batal
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                className="min-h-[36px] inline-flex items-center gap-1 px-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Hapus</span>
+              </button>
+            )
+          )}
+        </div>
+
+        {/* Scrollable Content */}
+        <div className="flex-1 overflow-y-auto px-5 py-5 space-y-6">
+          {/* Photo & Specs */}
+          <section className="grid grid-cols-1 sm:grid-cols-12 gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+            <div className="sm:col-span-5 grid grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomLightboxItems([
+                    {
+                      id: `asset-photo-${asset.id}`,
+                      url: photoSrc,
+                      file_name: `${asset.asset_code} · ${asset.name}`,
+                      attachment_type: 'Foto Aset',
+                    },
+                  ]);
+                  setCustomLightboxIdx(0);
+                }}
+                aria-label="Perbesar foto aset"
+                className="relative aspect-square w-full rounded-2xl overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 group cursor-pointer"
+              >
+                <img
+                  src={photoSrc}
+                  alt={asset.name}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                <span className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/35 flex items-center justify-center transition-colors">
+                  <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                </span>
+              </button>
+              <div className="flex flex-col items-center">
+                <AssetQRPreview
+                  value={getAssetQRValue(asset)}
+                  size={160}
+                  className="w-full aspect-square"
+                  onClick={(dataUrl) => {
+                    setCustomLightboxItems([
+                      {
+                        id: `asset-qr-${asset.id}`,
+                        url: dataUrl,
+                        file_name: `${asset.asset_code} · S/N: ${getAssetQRValue(asset)}`,
+                        attachment_type: 'Label QR',
+                      },
+                    ]);
+                    setCustomLightboxIdx(0);
+                  }}
+                />
+              </div>
+              <div className="col-span-2 text-center font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                QR S/N: {getAssetQRValue(asset)}
+              </div>
+            </div>
+
+            <div className="sm:col-span-7 space-y-3">
+              <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Serial Number (S/N)</dt>
+                  <dd className="mt-0.5 font-mono font-medium text-slate-900 dark:text-slate-100 break-all">
+                    {asset.serial_number || '-'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Divisi / Lokasi</dt>
+                  <dd className="mt-0.5 font-medium text-slate-900 dark:text-slate-100">
+                    {asset.division_location || '-'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Tanggal Pembelian</dt>
+                  <dd className="mt-0.5 font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                    {asset.purchase_date || '-'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-slate-500 dark:text-slate-400">Masa Garansi s/d</dt>
+                  <dd className="mt-0.5 font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                    {asset.warranty_until || '-'}
+                  </dd>
+                </div>
+              </dl>
+
+              {canEdit && (
+                <div>
+                  <label className="block text-[11px] font-medium text-slate-500 dark:text-slate-400 mb-1">
+                    Ubah Kondisi Cepat
+                  </label>
+                  <select
+                    value={asset.condition}
+                    onChange={(e) =>
+                      void changeAssetCondition(asset, e.target.value as AssetCondition)
+                    }
+                    className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-medium"
+                  >
+                    {ASSET_CONDITIONS.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {asset.notes && (
+                <div className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  {asset.notes}
+                </div>
+              )}
+            </div>
+          </section>
+
+          {/* Linked Tickets */}
+          <section className="space-y-3 border-b border-slate-200 dark:border-slate-800 pb-5">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Riwayat Gangguan &amp; Tiket ({linkedTickets.length})
+            </h3>
+            {linkedTickets.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Belum ada tiket gangguan yang terhubung ke aset ini.
+              </p>
+            ) : (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                {linkedTickets.map((t) => (
+                  <li key={t.id}>
+                    <button
+                      type="button"
+                      onClick={() => onSelectTicket(t.id)}
+                      className="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                    >
+                      <div className="flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono font-semibold text-blue-700 dark:text-blue-400">
+                          {t.ticket_code}
+                        </span>
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          {t.status} · {t.priority}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-slate-100">
+                        {t.title}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                        PIC: {t.pic_name || '-'} · {formatDateTimeID(t.created_at)}
+                        {(t.attachments?.length || 0) > 0 && ` · ${t.attachments?.length} bukti`}
+                      </div>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          {/* Linked WA / Photo Evidence */}
+          {linkedAttachments.length > 0 && (
+            <section className="space-y-3 border-b border-slate-200 dark:border-slate-800 pb-5">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <ImageIcon className="w-4 h-4" />
+                <span>Bukti Foto &amp; Screenshot WA Sebelumnya ({linkedAttachments.length})</span>
+              </h3>
+              <div className="grid grid-cols-3 gap-2.5">
+                {linkedAttachments.map((att, idx) => {
+                  const safeUrl = isSafeImageUrl(att.url) ? att.url : '';
+                  return (
+                    <button
+                      key={att.id}
+                      type="button"
+                      onClick={() => setLightboxIdx(idx)}
+                      className="relative aspect-[4/3] rounded-lg overflow-hidden border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 group cursor-pointer"
+                    >
+                      {safeUrl ? (
+                        <img
+                          src={safeUrl}
+                          alt={att.file_name}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] text-slate-400">
+                          Gambar
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-slate-950/0 group-hover:bg-slate-950/40 flex items-center justify-center transition-colors">
+                        <ZoomIn className="w-4 h-4 text-white opacity-0 group-hover:opacity-100 transition-opacity" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          )}
+
+          {/* Asset History */}
+          <section className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+              Riwayat Perubahan Aset ({historyList.length})
+            </h3>
+            {historyList.length === 0 ? (
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Belum ada riwayat perubahan kondisi.
+              </p>
+            ) : (
+              <ol className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                {historyList.map((h) => (
+                  <li key={h.id} className="py-2.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="font-semibold text-slate-900 dark:text-slate-100">
+                        {h.action}
+                      </span>
+                      <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                        {formatDateTimeID(h.created_at)}
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-slate-600 dark:text-slate-400">
+                      Oleh {h.actor_name}
+                      {h.old_value && h.new_value ? ` · ${h.old_value} → ${h.new_value}` : ''}
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+        </div>
+      </div>
+
+      <LightboxModal
+        items={customLightboxItems || linkedAttachments}
+        activeIndex={customLightboxItems ? customLightboxIdx : lightboxIdx}
+        onClose={() => {
+          setCustomLightboxIdx(null);
+          setCustomLightboxItems(null);
+          setLightboxIdx(null);
+        }}
+        onChangeIndex={(i) => {
+          if (customLightboxItems) setCustomLightboxIdx(i);
+          else setLightboxIdx(i);
+        }}
+      />
+    </div>
+  );
+};

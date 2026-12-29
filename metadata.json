@@ -1,0 +1,6 @@
+{
+  "name": "IT Ops Log",
+  "description": "Aplikasi pencatatan operasional IT harian berbasis web & mobile PWA dengan dukungan Supabase dan mode offline IndexedDB.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
