@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pencil, Plus, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { APP_MODULES } from '../types';
@@ -23,6 +23,15 @@ export const RolesView: React.FC = () => {
 
   const canEdit = can('roles', 'edit');
   const canCreate = can('roles', 'create');
+
+  useEffect(() => {
+    if (!showAdd) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !creating) setShowAdd(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [creating, showAdd]);
 
   const activeRole = roles.find((r) => r.id === selectedRoleId) || roles[0];
 
@@ -197,11 +206,9 @@ export const RolesView: React.FC = () => {
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-          onClick={() => setShowAdd(false)}
         >
           <div
-            className="w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
+            className="itops-modal-enter w-full max-w-md rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
           >
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -209,8 +216,10 @@ export const RolesView: React.FC = () => {
               </h3>
               <button
                 type="button"
+                disabled={creating}
                 onClick={() => setShowAdd(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup modal role"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -244,8 +253,9 @@ export const RolesView: React.FC = () => {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
+                  disabled={creating}
                   onClick={() => setShowAdd(false)}
-                  className="min-h-[40px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium cursor-pointer"
+                  className="min-h-[40px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
                   Batal
                 </button>

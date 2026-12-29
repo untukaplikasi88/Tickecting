@@ -66,6 +66,8 @@ export interface RolePermission {
 export interface UserProfile {
   id: string;
   email: string;
+  username?: string;
+  must_change_password?: boolean;
   full_name: string;
   division: string;
   phone: string;

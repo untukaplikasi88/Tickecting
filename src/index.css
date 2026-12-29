@@ -62,6 +62,9 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
   *,
   *::before,
   *::after {
@@ -71,16 +74,269 @@
   }
 }
 
+/* App-level Mode Hemat Animasi / Kurangi Gerakan */
+html[data-reduced-motion="true"] {
+  scroll-behavior: auto !important;
+}
+html[data-reduced-motion="true"] *,
+html[data-reduced-motion="true"] *::before,
+html[data-reduced-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+/* Smooth scrolling (automatically disabled when reduced motion is active) */
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-reduced-motion="true"]) {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Shimmer Skeleton Loading */
+@keyframes itops-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.itops-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(148, 163, 184, 0.16) 25%,
+    rgba(148, 163, 184, 0.30) 50%,
+    rgba(148, 163, 184, 0.16) 75%
+  );
+  background-size: 200% 100%;
+  animation: itops-shimmer 1.4s ease-in-out infinite;
+}
+
+.dark .itops-skeleton {
+  background: linear-gradient(
+    90deg,
+    rgba(51, 65, 85, 0.55) 25%,
+    rgba(71, 85, 105, 0.85) 50%,
+    rgba(51, 65, 85, 0.55) 75%
+  );
+  background-size: 200% 100%;
+  animation: itops-shimmer 1.4s ease-in-out infinite;
+}
+
+/* Bottom Sheet slide-up animation */
+@keyframes itops-sheet-up {
+  from {
+    transform: translateY(100%);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+.itops-sheet-enter {
+  animation: itops-sheet-up 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Modal backdrop & card enter animations */
+@keyframes itops-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes itops-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes itops-drawer-in {
+  from {
+    opacity: 0.85;
+    transform: translateX(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+.itops-backdrop-enter,
+[role="dialog"] {
+  animation: itops-backdrop-in 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.itops-modal-enter {
+  animation: itops-modal-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.itops-drawer-enter {
+  animation: itops-drawer-in 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Subtle page / tab switch transition */
+@keyframes itops-page-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.itops-page-enter {
+  animation: itops-page-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* Login failed shake animation */
+@keyframes itops-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+.itops-shake {
+  animation: itops-shake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* Subtle Login ambient orb drift */
+@keyframes itops-orb-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, -14px, 0) scale(1.04);
+  }
+}
+@keyframes itops-orb-float-alt {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-16px, 16px, 0) scale(1.05);
+  }
+}
+.itops-orb-float {
+  animation: itops-orb-float 16s ease-in-out infinite;
+  will-change: transform;
+}
+.itops-orb-float-alt {
+  animation: itops-orb-float-alt 20s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Optional subtle hover feedback utility */
+.itops-interactive-row {
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+.itops-interactive-row:active {
+  transform: scale(0.995);
+}
+
+/* Scroll snap subtle scrollbar hide on mobile banner carousels */
+.itops-snap-strip {
+  scrollbar-width: none;
+}
+.itops-snap-strip::-webkit-scrollbar {
+  display: none;
+}
+
+/* Hidden on screen; only revealed when printing Brother P-touch labels */
+#itops-label-print-sheet {
+  display: none;
+}
+
 @media print {
   @page {
     margin: 12mm;
   }
 
+  @page label230x94 {
+    size: 2.30in 0.94in;
+    margin: 0;
+  }
+
   html,
   body {
     background: #ffffff !important;
-    color: #0f172a !important;
+    color: #000000 !important;
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .itops-mobile-nav,
+  .itops-fab,
+  .itops-back-to-top,
+  .itops-ptr,
+  .itops-ambient-orb {
+    display: none !important;
+  }
+
+  /* When printing asset QR labels, hide the entire React app root and print only the portal */
+  body.printing-asset-labels {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    overflow: visible !important;
+  }
+
+  body.printing-asset-labels > #root {
+    display: none !important;
+  }
+
+  body.printing-asset-labels > #itops-label-print-sheet {
+    display: block !important;
+    position: static !important;
+    width: 2.30in !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+  }
+
+  body.printing-asset-labels .itops-print-label-page {
+    page: label230x94;
+    width: 2.30in !important;
+    height: 0.94in !important;
+    margin: 0 !important;
+    padding: 0.03in !important;
+    box-sizing: border-box !important;
+    background: #ffffff !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    overflow: hidden !important;
+    page-break-after: always !important;
+    break-after: page !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  body.printing-asset-labels .itops-print-label-page:last-child {
+    page-break-after: auto !important;
+    break-after: auto !important;
   }
 }

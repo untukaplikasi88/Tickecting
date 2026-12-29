@@ -8,6 +8,7 @@ import { HistoryView } from './components/HistoryView';
 import { HomeLauncherView } from './components/HomeLauncherView';
 import { LoginView } from './components/LoginView';
 import { MasterDataView } from './components/MasterDataView';
+import { PasswordRecoveryModal } from './components/MotionPrimitives';
 import { QuickLogModal } from './components/QuickLogModal';
 import { ReportsView } from './components/ReportsView';
 import { RolesView } from './components/RolesView';
@@ -21,7 +22,7 @@ import { subscribeAndroidBackButton } from './lib/nativeBridge';
 import type { Asset, TicketPriority } from './types';
 
 const WorkspaceContent: React.FC = () => {
-  const { isInitializing, currentUser, activeTab, setActiveTab } = useApp();
+  const { appName, isInitializing, currentUser, activeTab, setActiveTab, can } = useApp();
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [quickLogPriority, setQuickLogPriority] = useState<TicketPriority>('Sedang');
   const [quickLogAsset, setQuickLogAsset] = useState<Asset | null>(null);
@@ -64,7 +65,7 @@ const WorkspaceContent: React.FC = () => {
       <div className="min-h-screen flex items-center justify-center bg-slate-100 dark:bg-slate-950 text-slate-700 dark:text-slate-300 p-6">
         <div className="text-center space-y-2">
           <div className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100">
-            IT Ops Log
+            {appName}
           </div>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Memuat aplikasi...
@@ -78,10 +79,29 @@ const WorkspaceContent: React.FC = () => {
     return (
       <>
         <LoginView />
+        <PasswordRecoveryModal />
         <ToastContainer />
       </>
     );
   }
+
+  const renderUnauthorized = (label: string) => (
+    <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-8 text-center space-y-3">
+      <h2 className="text-sm font-bold text-amber-900 dark:text-amber-200">
+        Akses Terbatas — {label}
+      </h2>
+      <p className="text-xs text-amber-800 dark:text-amber-300">
+        Role akun Anda saat ini tidak memiliki izin untuk membuka modul ini. Hubungi Admin IT bila diperlukan.
+      </p>
+      <button
+        type="button"
+        onClick={() => setActiveTab('home')}
+        className="min-h-[38px] px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+      >
+        Kembali ke Menu Utama
+      </button>
+    </div>
+  );
 
   return (
     <>
@@ -91,46 +111,71 @@ const WorkspaceContent: React.FC = () => {
           onSelectTicket={(id) => setSelectedTicketId(id)}
         />
       ) : (
-        <AppShell onOpenQuickLog={() => openQuickLog('Sedang')}>
-          {activeTab === 'dashboard' && (
-            <DashboardView
-              onSelectTicket={(id) => setSelectedTicketId(id)}
-              onGoToTickets={() => setActiveTab('tickets')}
-            />
-          )}
-          {activeTab === 'tickets' && (
-            <TicketsView
-              onSelectTicket={(id) => setSelectedTicketId(id)}
-              onOpenQuickLog={() => openQuickLog('Sedang')}
-            />
-          )}
-          {activeTab === 'reports' && (
-            <ReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
-          )}
-          {activeTab === 'asset_reports' && (
-            <AssetReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
-          )}
-          {activeTab === 'assets' && (
-            <AssetsView
-              onReportAssetIssue={handleReportAssetIssue}
-              onSelectTicket={(id) => setSelectedTicketId(id)}
-              onOpenScanner={() => setActiveTab('scan_asset')}
-            />
-          )}
-          {activeTab === 'scan_asset' && (
-            <ScanAssetView
-              onReportAssetIssue={handleReportAssetIssue}
-              onSelectTicket={(id) => setSelectedTicketId(id)}
-              onOpenAssets={() => setActiveTab('assets')}
-            />
-          )}
-          {activeTab === 'master_data' && <MasterDataView />}
-          {activeTab === 'history' && (
-            <HistoryView onSelectTicket={(id) => setSelectedTicketId(id)} />
-          )}
-          {activeTab === 'users' && <UsersView />}
-          {activeTab === 'roles' && <RolesView />}
-          {activeTab === 'settings' && <SettingsView />}
+        <AppShell onOpenQuickLog={openQuickLog}>
+          {activeTab === 'dashboard' &&
+            (can('dashboard', 'view') ? (
+              <DashboardView
+                onSelectTicket={(id) => setSelectedTicketId(id)}
+                onGoToTickets={() => setActiveTab('tickets')}
+              />
+            ) : (
+              renderUnauthorized('Dashboard')
+            ))}
+          {activeTab === 'tickets' &&
+            (can('tickets', 'view') ? (
+              <TicketsView
+                onSelectTicket={(id) => setSelectedTicketId(id)}
+                onOpenQuickLog={() => openQuickLog('Sedang')}
+              />
+            ) : (
+              renderUnauthorized('Daftar Tiket')
+            ))}
+          {activeTab === 'reports' &&
+            (can('dashboard', 'export') || can('tickets', 'export') || can('tickets', 'view') ? (
+              <ReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
+            ) : (
+              renderUnauthorized('Laporan')
+            ))}
+          {activeTab === 'asset_reports' &&
+            (can('asset_reports', 'view') ? (
+              <AssetReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
+            ) : (
+              renderUnauthorized('Laporan Aset')
+            ))}
+          {activeTab === 'assets' &&
+            (can('assets', 'view') ? (
+              <AssetsView
+                onReportAssetIssue={handleReportAssetIssue}
+                onSelectTicket={(id) => setSelectedTicketId(id)}
+                onOpenScanner={() => setActiveTab('scan_asset')}
+              />
+            ) : (
+              renderUnauthorized('Master Aset')
+            ))}
+          {activeTab === 'scan_asset' &&
+            (can('scan_asset', 'view') ? (
+              <ScanAssetView
+                onReportAssetIssue={handleReportAssetIssue}
+                onSelectTicket={(id) => setSelectedTicketId(id)}
+                onOpenAssets={() => setActiveTab('assets')}
+              />
+            ) : (
+              renderUnauthorized('Scan Aset')
+            ))}
+          {activeTab === 'master_data' &&
+            (can('master_data', 'view') ? <MasterDataView /> : renderUnauthorized('Master Data'))}
+          {activeTab === 'history' &&
+            (can('tickets', 'view') || can('dashboard', 'view') ? (
+              <HistoryView onSelectTicket={(id) => setSelectedTicketId(id)} />
+            ) : (
+              renderUnauthorized('Riwayat / Log')
+            ))}
+          {activeTab === 'users' &&
+            (can('users', 'view') ? <UsersView /> : renderUnauthorized('Manajemen User'))}
+          {activeTab === 'roles' &&
+            (can('roles', 'view') ? <RolesView /> : renderUnauthorized('Hak Akses / Role'))}
+          {activeTab === 'settings' &&
+            (can('settings', 'view') ? <SettingsView /> : renderUnauthorized('Pengaturan & SQL'))}
         </AppShell>
       )}
 
@@ -147,6 +192,7 @@ const WorkspaceContent: React.FC = () => {
         ticketId={selectedTicketId}
         onClose={() => setSelectedTicketId(null)}
       />
+      <PasswordRecoveryModal />
       <ToastContainer />
     </>
   );

@@ -165,7 +165,7 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
               <span>Tarik gambar, pilih file, atau tekan Ctrl+V screenshot WA</span>
             </div>
             <p className="text-[11px] text-slate-500 dark:text-slate-400">
-              Otomatis dikompresi di browser (maks. 1440px) sebelum diunggah.
+              Otomatis diresize &amp; dikompresi (maks. 1280px, WebP/JPEG ~78%) sebelum diunggah.
             </p>
           </div>
 
@@ -269,6 +269,11 @@ export const EvidenceUploader: React.FC<EvidenceUploaderProps> = ({
                 </div>
                 <div className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                   {formatBytes(item.original_size_bytes)} → {formatBytes(item.size_bytes)}
+                  {item.original_size_bytes > item.size_bytes && (
+                    <span className="ml-1 text-emerald-700 dark:text-emerald-400 font-semibold">
+                      (-{Math.round(((item.original_size_bytes - item.size_bytes) / item.original_size_bytes) * 100)}%)
+                    </span>
+                  )}
                 </div>
                 <select
                   value={item.attachment_type}

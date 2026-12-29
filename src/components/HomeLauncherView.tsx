@@ -38,6 +38,11 @@ import { isSafeImageUrl } from '../lib/imageCompress';
 import type { TicketPriority } from '../types';
 import { LightboxModal } from './LightboxModal';
 import { PWAInstallButton } from './PWAInstallButton';
+import { FloatingActionButton, MobileBottomNav } from './AppNavigation';
+import {
+  BackToTopButton,
+  PullToRefresh,
+} from './MotionPrimitives';
 
 interface HomeLauncherViewProps {
   onOpenQuickLog: (initialPriority?: TicketPriority) => void;
@@ -60,6 +65,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
   onSelectTicket,
 }) => {
   const {
+    appName,
     currentUser,
     effectiveRole,
     connectionMode,
@@ -81,7 +87,24 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
   const [notifOpen, setNotifOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [scrolled, setScrolled] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 24);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [exportOpen]);
 
   useEffect(() => {
     if (!notifOpen) return;
@@ -269,10 +292,17 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
   ].filter((item) => item.visible);
 
   return (
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-10">
-      {/* 1. Branded Top Header Band */}
-      <header className="pt-safe bg-gradient-to-br from-blue-700 via-blue-700 to-indigo-800 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950 text-white pb-16 border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-4 sm:pt-5 flex items-center justify-between gap-3">
+    <PullToRefresh>
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-28 lg:pb-12">
+      {/* 1. Truly Sticky Branded Top Header */}
+      <header
+        className={`sticky top-0 z-30 pt-safe text-white transition-all duration-200 ${
+          scrolled
+            ? 'bg-blue-800/95 dark:bg-slate-900/95 backdrop-blur-md shadow-md border-b border-white/15'
+            : 'bg-gradient-to-r from-blue-700 via-blue-700 to-indigo-800 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950 border-b border-white/5'
+        }`}
+      >
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 pt-3.5 pb-3.5 sm:pt-4 sm:pb-4 flex items-center justify-between gap-3">
           {/* Left: Brand + Role + Connection */}
           <div className="flex items-center gap-3 min-w-0">
             <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
@@ -281,7 +311,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-base sm:text-lg font-bold tracking-tight whitespace-nowrap truncate">
-                  IT Ops Log
+                  {appName}
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
@@ -401,7 +431,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                 type="button"
                 onClick={() => onOpenQuickLog('Critical')}
                 title="Catat tiket prioritas Critical"
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-red-600 hover:bg-red-500 border border-red-400/50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 rounded-xl bg-red-600 hover:bg-red-500 active:scale-[0.97] border border-red-400/50 text-white text-xs font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden md:inline">Critical</span>
@@ -423,8 +453,14 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
         </div>
       </header>
 
+      {/* Overlapping gradient band preserving super-app hero curvature */}
+      <div
+        aria-hidden="true"
+        className="h-14 bg-gradient-to-r from-blue-700 via-blue-700 to-indigo-800 dark:from-slate-900 dark:via-slate-900 dark:to-blue-950 border-b border-white/10"
+      />
+
       {/* Main Content Overlapping Header */}
-      <main className="max-w-6xl mx-auto px-4 sm:px-6 -mt-10 space-y-5">
+      <main className="itops-page-enter relative z-10 max-w-6xl mx-auto px-4 sm:px-6 -mt-10 space-y-5">
         {/* 2. Greeting & Summary Strip */}
         <section
           aria-label="Ringkasan hari ini"
@@ -503,7 +539,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   key={tile.key}
                   type="button"
                   onClick={tile.onClick}
-                  className="group relative flex flex-col items-center justify-start text-center p-3 sm:p-4 rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-700 transition-all active:scale-[0.98] cursor-pointer min-h-[108px] sm:min-h-[120px]"
+                  className="group relative flex flex-col items-center justify-start text-center p-3 sm:p-4 rounded-xl border border-slate-100 dark:border-slate-800/80 bg-slate-50/70 dark:bg-slate-800/40 hover:bg-slate-100 dark:hover:bg-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:-translate-y-0.5 active:scale-[0.97] transition-all cursor-pointer min-h-[108px] sm:min-h-[120px]"
                 >
                   <div className="relative">
                     <div
@@ -529,11 +565,11 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
           </div>
         </section>
 
-        {/* 4. Operational Info Banner / Carousel (2 visible on desktop, horizontal swipe on mobile) */}
+        {/* 4. Operational Info Banner / Carousel (Scroll Snap on mobile) */}
         <section aria-label="Informasi operasional">
-          <div className="flex overflow-x-auto snap-x snap-mandatory gap-3 pb-1 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible">
+          <div className="itops-snap-strip flex overflow-x-auto snap-x snap-mandatory gap-3 pb-1 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible">
             {/* Banner 1: High Priority Queue */}
-            <div className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-rose-600 via-red-600 to-amber-600 dark:from-rose-900 dark:via-red-900 dark:to-amber-900 text-white p-5 flex flex-col justify-between gap-4 shadow-sm">
+            <div className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-rose-600 via-red-600 to-amber-600 dark:from-rose-900 dark:via-red-900 dark:to-amber-900 text-white p-5 flex flex-col justify-between gap-4 shadow-sm hover:-translate-y-0.5 transition-all">
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-rose-100">
                   Prioritas Operasional
@@ -553,7 +589,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setActiveTab('tickets')}
-                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-red-700 text-xs font-semibold hover:bg-rose-50 transition-colors whitespace-nowrap cursor-pointer"
+                  className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-red-700 text-xs font-semibold hover:bg-rose-50 active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
                 >
                   <span>Tinjau Antrean</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -562,7 +598,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
             </div>
 
             {/* Banner 2: Daily Recap & WA Screenshot Tips */}
-            <div className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-800 dark:from-slate-800 dark:via-blue-950 dark:to-teal-950 text-white p-5 flex flex-col justify-between gap-4 shadow-sm">
+            <div className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-800 dark:from-slate-800 dark:via-blue-950 dark:to-teal-950 text-white p-5 flex flex-col justify-between gap-4 shadow-sm hover:-translate-y-0.5 transition-all">
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-sky-200">
                   Tips Rekap Harian
@@ -579,7 +615,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   <button
                     type="button"
                     onClick={() => onOpenQuickLog('Sedang')}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-sky-50 transition-colors whitespace-nowrap cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-sky-50 active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
                   >
                     <Camera className="w-3.5 h-3.5" />
                     <span>Catat Bukti Sekarang</span>
@@ -588,7 +624,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   <button
                     type="button"
                     onClick={() => setExportOpen(true)}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-sky-50 transition-colors whitespace-nowrap cursor-pointer"
+                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-sky-50 active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
                   >
                     <Download className="w-3.5 h-3.5" />
                     <span>Rekap Laporan</span>
@@ -597,6 +633,9 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
               </div>
             </div>
           </div>
+          <p className="mt-1.5 text-center text-[10px] text-slate-400 md:hidden">
+            Geser kartu ke samping untuk info lainnya
+          </p>
         </section>
 
         {/* 5. Bottom Section: 2 Compact Cards Side-by-Side */}
@@ -759,7 +798,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                         if (ticket) onSelectTicket(ticket.id);
                       }}
                       disabled={!ticket}
-                      className="w-full text-left px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 cursor-pointer disabled:cursor-default"
+                      className="itops-interactive-row w-full text-left px-5 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/50 flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-4 cursor-pointer disabled:cursor-default"
                     >
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
@@ -799,11 +838,9 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
           aria-modal="true"
           aria-label="Export Laporan"
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
-          onClick={() => setExportOpen(false)}
         >
           <div
             className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4"
-            onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -896,6 +933,11 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
         onClose={() => setLightboxIndex(null)}
         onChangeIndex={setLightboxIndex}
       />
+
+      <BackToTopButton />
+      <FloatingActionButton onOpenQuickLog={onOpenQuickLog} />
+      <MobileBottomNav />
     </div>
+    </PullToRefresh>
   );
 };

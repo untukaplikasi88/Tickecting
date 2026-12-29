@@ -7,7 +7,7 @@ export interface CompressedImageResult {
   file_name: string;
 }
 
-const MAX_DIMENSION = 1440;
+const MAX_DIMENSION = 1280;
 const QUALITY = 0.78;
 const ALLOWED_INPUT_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'];
 
@@ -24,6 +24,40 @@ function loadImage(src: string): Promise<HTMLImageElement> {
     img.onerror = () => reject(new Error('Gagal membaca file gambar.'));
     img.src = src;
   });
+}
+
+async function decodeWithOrientation(file: File): Promise<{
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+}> {
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => bitmap.close(),
+      };
+    } catch {
+      // Fallback to HTMLImageElement below
+    }
+  }
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await loadImage(objectUrl);
+    return {
+      source: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      cleanup: () => URL.revokeObjectURL(objectUrl),
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
 }
 
 function canvasToBlob(
@@ -53,10 +87,9 @@ export async function compressImageFile(
     }
   }
 
-  const originalUrl = URL.createObjectURL(file);
+  const decoded = await decodeWithOrientation(file);
   try {
-    const img = await loadImage(originalUrl);
-    let { width, height } = img;
+    let { width, height } = decoded;
 
     if (width > MAX_DIMENSION || height > MAX_DIMENSION) {
       if (width >= height) {
@@ -76,10 +109,10 @@ export async function compressImageFile(
       throw new Error('Browser tidak mendukung Canvas 2D untuk kompresi gambar.');
     }
 
-    // Fill white background for PNG transparency converted to JPEG
+    // Fill white background for PNG transparency converted to JPEG/WebP
     ctx.fillStyle = '#FFFFFF';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(decoded.source, 0, 0, canvas.width, canvas.height);
 
     // Prefer WebP when supported, fallback to JPEG
     let outputMime = 'image/jpeg';
@@ -90,10 +123,14 @@ export async function compressImageFile(
       blob = await canvasToBlob(canvas, 'image/jpeg', QUALITY);
     }
 
-    // If somehow compressed is larger than small original, keep original
-    const finalBlob = blob.size < file.size || file.size > 900 * 1024 ? blob : file;
+    // Keep original only if smaller AND already within 1280px bounds
+    const resized =
+      decoded.width > MAX_DIMENSION || decoded.height > MAX_DIMENSION;
+    const finalBlob =
+      resized || blob.size < file.size || file.size > 700 * 1024 ? blob : file;
     const finalMime = finalBlob === file ? file.type || outputMime : outputMime;
-    const ext = finalMime === 'image/webp' ? '.webp' : finalMime === 'image/png' ? '.png' : '.jpg';
+    const ext =
+      finalMime === 'image/webp' ? '.webp' : finalMime === 'image/png' ? '.png' : '.jpg';
 
     const previewUrl = await blobToDataUrl(finalBlob);
     const baseName = fallbackName || file.name || `bukti_${Date.now()}`;
@@ -107,7 +144,7 @@ export async function compressImageFile(
       file_name: replaceExt(baseName, ext),
     };
   } finally {
-    URL.revokeObjectURL(originalUrl);
+    decoded.cleanup();
   }
 }
 

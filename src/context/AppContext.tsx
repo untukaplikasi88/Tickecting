@@ -8,11 +8,20 @@ import React, {
 } from 'react';
 import {
   ASSET_STORAGE_BUCKET,
+  EDGE_FN_CREATE_USER,
+  EDGE_FN_RESET_PASSWORD,
   STORAGE_BUCKET,
   checkSupabaseHealth,
-  createEphemeralSupabaseClient,
   getSupabaseClient,
+  invokeAdminEdgeFunction,
 } from '../lib/supabase';
+import {
+  deriveUsernameFromProfile,
+  mapAuthErrorMessage,
+  normalizeUsername,
+  usernameToSyntheticEmail,
+  validateUsername,
+} from '../lib/authHelpers';
 import {
   deleteLocalItem,
   loadLocalSnapshot,
@@ -126,7 +135,7 @@ export interface AppContextValue {
   effectiveRole: RoleRecord | null;
   simulatedRoleId: string | null;
   setSimulatedRoleId: (roleId: string | null) => void;
-  loginWithSupabase: (email: string, password: string) => Promise<{ ok: boolean; message: string }>;
+  loginWithSupabase: (usernameOrEmail: string, password: string) => Promise<{ ok: boolean; message: string }>;
   registerWithSupabase: (
     email: string,
     password: string,
@@ -152,12 +161,18 @@ export interface AppContextValue {
   history: TicketHistory[];
   attachments: TicketAttachment[];
   loadingData: boolean;
+  isRefreshing: boolean;
 
-  // Navigation & Theme
+  // Navigation, Theme & Visual Effects
+  appName: string;
+  updateAppName: (nextName: string) => Promise<{ ok: boolean; message: string }>;
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
+  reducedMotion: boolean;
+  setReducedMotion: (val: boolean) => void;
+  toggleReducedMotion: () => void;
   can: (module: AppModule, action?: PermissionAction) => boolean;
 
   // Ticket Actions
@@ -176,15 +191,22 @@ export interface AppContextValue {
 
   // User & Role Actions
   saveUserProfile: (profile: Partial<UserProfile> & { email: string; full_name: string; role_id: string }) => Promise<{ ok: boolean; message: string }>;
+  updateSelfProfile: (input: { full_name: string; phone: string }) => Promise<{ ok: boolean; message: string }>;
   adminCreateUser: (input: {
-    email: string;
+    username: string;
     password: string;
     full_name: string;
     division: string;
     phone: string;
     role_id: string;
   }) => Promise<{ ok: boolean; message: string }>;
-  toggleUserActive: (user: UserProfile) => Promise<void>;
+  toggleUserActive: (user: UserProfile) => Promise<{ ok: boolean; message: string }>;
+  deleteUserProfile: (user: UserProfile) => Promise<{ ok: boolean; message: string }>;
+  resetUserPasswordToDefault: (user: UserProfile) => Promise<{ ok: boolean; message: string; resetAt?: string }>;
+  passwordRecoveryActive: boolean;
+  passwordChangeForced: boolean;
+  completePasswordRecovery: (newPassword: string) => Promise<{ ok: boolean; message: string }>;
+  dismissPasswordRecovery: () => void;
   createCustomRole: (name: string, description: string) => Promise<boolean>;
   updateRoleInfo: (roleId: string, name: string, description: string) => Promise<boolean>;
   saveCategory: (input: {
@@ -227,6 +249,9 @@ export interface AppContextValue {
 const AppContext = createContext<AppContextValue | null>(null);
 
 const THEME_KEY = 'it-ops-log-theme';
+const REDUCED_MOTION_KEY = 'it-ops-log-reduced-motion';
+const APP_NAME_KEY = 'it-ops-log-app-name';
+export const DEFAULT_APP_NAME = 'IT Ops Log';
 
 function genId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -269,9 +294,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [history, setHistory] = useState<TicketHistory[]>([]);
   const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
   const [loadingData, setLoadingData] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const [passwordRecoveryActive, setPasswordRecoveryActive] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.hash.includes('type=recovery') ||
+      window.location.search.includes('type=recovery')
+    );
+  });
+  const [passwordChangeForced, setPasswordChangeForced] = useState(false);
 
   const [activeTab, setActiveTab] = useState<NavTab>('home');
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [appName, setAppName] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem(APP_NAME_KEY)?.trim();
+      return saved && saved.length > 0 ? saved : DEFAULT_APP_NAME;
+    } catch {
+      return DEFAULT_APP_NAME;
+    }
+  });
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -280,6 +322,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     } catch {
       return 'light';
+    }
+  });
+
+  const [reducedMotion, setReducedMotion] = useState<boolean>(() => {
+    try {
+      const saved = localStorage.getItem(REDUCED_MOTION_KEY);
+      if (saved === 'true' || saved === 'false') return saved === 'true';
+      return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    } catch {
+      return false;
     }
   });
 
@@ -299,6 +351,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [theme]);
 
   useEffect(() => {
+    document.documentElement.dataset.reducedMotion = reducedMotion ? 'true' : 'false';
+    try {
+      localStorage.setItem(REDUCED_MOTION_KEY, String(reducedMotion));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [reducedMotion]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(APP_NAME_KEY, appName);
+    } catch {
+      // ignore storage quota errors
+    }
+    if (typeof document !== 'undefined') {
+      document.title = `${appName} — Pencatatan Operasional IT`;
+    }
+  }, [appName]);
+
+  useEffect(() => {
     return subscribeNetworkStatus((online) => setIsOnline(online));
   }, []);
 
@@ -316,6 +388,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleTheme = useCallback(() => {
     setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+  }, []);
+
+  const toggleReducedMotion = useCallback(() => {
+    setReducedMotion((prev) => !prev);
   }, []);
 
   // Load Demo / IndexedDB snapshot
@@ -389,7 +465,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const roleMap = new Map(loadedRoles.map((r) => [r.id, r]));
       const loadedProfiles = ((profilesRes.data || []) as UserProfile[]).map((p) => {
         const role = roleMap.get(p.role_id);
-        return { ...p, role_name: role?.name ?? '', role_slug: role?.slug ?? '' };
+        return {
+          ...p,
+          username: deriveUsernameFromProfile(p),
+          must_change_password: Boolean(p.must_change_password),
+          role_name: role?.name ?? '',
+          role_slug: role?.slug ?? '',
+        };
       });
 
       const rawAtts = (attRes.data || []) as Array<{
@@ -494,14 +576,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const me = loadedProfiles.find((p) => p.id === authUserId) || null;
         setCurrentUser(me);
         if (!me) {
+          setPasswordChangeForced(false);
           throw new Error(
             'Profil akun belum ditemukan di tabel profiles atau akun nonaktif. Jika akun dibuat sebelum SQL migration dijalankan, hubungi Admin IT.'
           );
         }
         if (!me.is_active) {
           setCurrentUser(null);
+          setPasswordChangeForced(false);
           throw new Error('Akun Anda sedang dinonaktifkan oleh Admin IT.');
         }
+        setPasswordChangeForced(Boolean(me.must_change_password));
       }
     } finally {
       setLoadingData(false);
@@ -542,6 +627,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     void boot();
   }, [boot]);
+
+  // Listen for Supabase PASSWORD_RECOVERY event when user opens reset email link
+  useEffect(() => {
+    if (connectionMode !== 'supabase') return;
+    const client = getSupabaseClient();
+    const { data } = client.auth.onAuthStateChange((event) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setPasswordRecoveryActive(true);
+      }
+    });
+    return () => {
+      data.subscription.unsubscribe();
+    };
+  }, [connectionMode]);
 
   // Supabase Realtime sync across Web Netlify & Android APK
   useEffect(() => {
@@ -634,26 +733,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [boot, pushToast]);
 
   const refreshData = useCallback(async () => {
-    if (connectionMode === 'supabase' && currentUser) {
-      await loadSupabaseData(currentUser.id);
-    } else {
-      await loadDemoData();
+    setIsRefreshing(true);
+    try {
+      if (connectionMode === 'supabase' && currentUser) {
+        await loadSupabaseData(currentUser.id);
+      } else {
+        await loadDemoData();
+      }
+    } finally {
+      setIsRefreshing(false);
     }
   }, [connectionMode, currentUser, loadDemoData, loadSupabaseData]);
 
   const loginWithSupabase = useCallback(
-    async (email: string, password: string) => {
+    async (usernameOrEmail: string, password: string) => {
       if (!supabaseSchemaReady) {
         return {
           ok: false,
-          message: 'Tabel Supabase belum tersedia. Jalankan SQL migration terlebih dahulu atau gunakan Mode Demo / Offline.',
+          message: 'Tabel database belum tersedia. Jalankan skrip migrasi SQL di Supabase terlebih dahulu.',
         };
       }
+      const rawIdentifier = normalizeUsername(usernameOrEmail);
+      if (!rawIdentifier || !password) {
+        return { ok: false, message: 'Username dan kata sandi wajib diisi.' };
+      }
+
       try {
         const client = getSupabaseClient();
-        const { data, error } = await client.auth.signInWithPassword({ email, password });
+        let resolvedEmail = rawIdentifier;
+
+        if (!rawIdentifier.includes('@')) {
+          // Lookup real/internal email via safe SECURITY DEFINER RPC (migration 005); fallback to <username>@ops.local
+          try {
+            const { data: rpcEmail, error: rpcErr } = await client.rpc('resolve_login_email', {
+              p_username: rawIdentifier,
+            });
+            if (!rpcErr && typeof rpcEmail === 'string' && rpcEmail.includes('@')) {
+              resolvedEmail = rpcEmail.trim().toLowerCase();
+            } else {
+              resolvedEmail = usernameToSyntheticEmail(rawIdentifier);
+            }
+          } catch {
+            resolvedEmail = usernameToSyntheticEmail(rawIdentifier);
+          }
+        }
+
+        const { data, error } = await client.auth.signInWithPassword({
+          email: resolvedEmail,
+          password,
+        });
         if (error) {
-          return { ok: false, message: error.message };
+          return { ok: false, message: mapAuthErrorMessage(error, 'login') };
         }
         if (data.user) {
           setConnectionMode('supabase');
@@ -662,9 +792,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           pushToast('success', 'Berhasil masuk ke IT Ops Log.');
           return { ok: true, message: 'Berhasil login.' };
         }
-        return { ok: false, message: 'Sesi login tidak ditemukan.' };
+        return { ok: false, message: 'Sesi login tidak ditemukan. Silakan coba lagi.' };
       } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Gagal login.' };
+        return { ok: false, message: mapAuthErrorMessage(err, 'login') };
       }
     },
     [loadSupabaseData, pushToast, supabaseSchemaReady]
@@ -732,6 +862,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
     setCurrentUser(null);
+    setPasswordChangeForced(false);
+    setPasswordRecoveryActive(false);
     setSimulatedRoleId(null);
     setActiveTab('home');
   }, [connectionMode]);
@@ -758,7 +890,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (slug === 'admin_it') return true;
           if (slug === 'technician' || slug === 'supervisor') return action === 'view' || action === 'export';
         }
-        if (module === 'master_data') {
+        if (module === 'master_data' || module === 'users' || module === 'roles' || module === 'settings') {
           return slug === 'admin_it';
         }
         return false;
@@ -1025,6 +1157,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [
+      assetsSchemaReady,
       connectionMode,
       currentUser?.full_name,
       currentUser?.id,
@@ -1152,14 +1285,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteTicket = useCallback(
     async (id: string): Promise<boolean> => {
       try {
+        let storageWarnings: string[] = [];
         if (connectionMode === 'supabase') {
-          const ticketAtts = attachments.filter((a) => a.ticket_id === id);
-          if (ticketAtts.length > 0) {
-            await getSupabaseClient()
-              .storage.from(STORAGE_BUCKET)
-              .remove(ticketAtts.map((a) => a.file_path));
+          const client = getSupabaseClient();
+          const pathSet = new Set<string>();
+          for (const a of attachments.filter((x) => x.ticket_id === id)) {
+            if (a.file_path && !a.file_path.startsWith('local/')) {
+              pathSet.add(a.file_path);
+            }
           }
-          const { error } = await getSupabaseClient().from('tickets').delete().eq('id', id);
+          // Also fetch directly from DB in case attachments state was stale
+          const { data: dbAtts } = await client
+            .from('ticket_attachments')
+            .select('file_path')
+            .eq('ticket_id', id);
+          if (Array.isArray(dbAtts)) {
+            for (const row of dbAtts as { file_path?: string }[]) {
+              if (row.file_path && !row.file_path.startsWith('local/')) {
+                pathSet.add(row.file_path);
+              }
+            }
+          }
+          const pathsToRemove = Array.from(pathSet);
+          if (pathsToRemove.length > 0) {
+            const { error: rmErr } = await client.storage
+              .from(STORAGE_BUCKET)
+              .remove(pathsToRemove);
+            if (rmErr) {
+              storageWarnings.push(rmErr.message);
+            }
+          }
+          const { error } = await client.from('tickets').delete().eq('id', id);
           if (error) throw error;
         } else {
           await deleteLocalItem('tickets', id);
@@ -1173,7 +1329,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTickets((prev) => prev.filter((t) => t.id !== id));
         setHistory((prev) => prev.filter((h) => h.ticket_id !== id));
         setAttachments((prev) => prev.filter((a) => a.ticket_id !== id));
-        pushToast('success', 'Tiket berhasil dihapus.');
+        if (storageWarnings.length > 0) {
+          pushToast(
+            'error',
+            `Tiket dihapus, namun file Storage gagal dihapus: ${storageWarnings.join('; ')}`
+          );
+        } else {
+          pushToast('success', 'Tiket dan file lampiran terkait berhasil dihapus.');
+        }
         return true;
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : 'Gagal menghapus tiket.');
@@ -1205,9 +1368,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteAttachment = useCallback(
     async (attachment: TicketAttachment) => {
       try {
+        let storageErrMsg = '';
         if (connectionMode === 'supabase') {
-          await getSupabaseClient().storage.from(STORAGE_BUCKET).remove([attachment.file_path]);
-          const { error } = await getSupabaseClient()
+          const client = getSupabaseClient();
+          if (attachment.file_path && !attachment.file_path.startsWith('local/')) {
+            const { error: rmErr } = await client.storage
+              .from(STORAGE_BUCKET)
+              .remove([attachment.file_path]);
+            if (rmErr) {
+              storageErrMsg = rmErr.message;
+            }
+          }
+          const { error } = await client
             .from('ticket_attachments')
             .delete()
             .eq('id', attachment.id);
@@ -1218,12 +1390,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAttachments((prev) => prev.filter((a) => a.id !== attachment.id));
         await recordHistoryInternal(
           attachment.ticket_id,
-          `Lampiran dihapus (${attachment.file_name})`,
+          storageErrMsg
+            ? `Lampiran dihapus (${attachment.file_name}) — gagal hapus Storage`
+            : `Lampiran & file Storage dihapus (${attachment.file_name})`,
           'attachments',
           attachment.attachment_type,
           null
         );
-        pushToast('success', 'Lampiran dihapus.');
+        if (storageErrMsg) {
+          pushToast(
+            'error',
+            `Data lampiran dihapus, namun file di Storage gagal dihapus: ${storageErrMsg}`
+          );
+        } else {
+          pushToast('success', 'Lampiran dan file di Storage berhasil dihapus.');
+        }
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : 'Gagal menghapus lampiran.');
       }
@@ -1285,13 +1466,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return {
             ok: false,
             message:
-              'Di Supabase Auth, undang user melalui Supabase Dashboard (Authentication -> Users -> Invite) atau minta user mendaftar dari halaman Login agar password tetap aman tanpa service_role key di browser. Setelah terdaftar, atur role & divisi di sini.',
+              `Pembuatan akun baru dilakukan melalui tombol "Tambah Akun Baru" (Edge Function ${EDGE_FN_CREATE_USER}) agar tidak memerlukan konfirmasi email.`,
           };
         }
 
+        const cleanEmail = profileInput.email.trim().toLowerCase();
         const newUser: UserProfile = {
           id: genId('user'),
-          email: profileInput.email.trim().toLowerCase(),
+          email: cleanEmail,
+          username: deriveUsernameFromProfile({ username: profileInput.username, email: cleanEmail }),
+          must_change_password: Boolean(profileInput.must_change_password),
           full_name: profileInput.full_name.trim(),
           division: (profileInput.division || 'IT Support').trim(),
           phone: (profileInput.phone || '').trim(),
@@ -1307,7 +1491,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('success', `Pengguna ${newUser.full_name} ditambahkan ke database lokal.`);
         return { ok: true, message: 'Pengguna berhasil ditambahkan.' };
       } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Gagal menyimpan pengguna.' };
+        return { ok: false, message: mapAuthErrorMessage(err, 'general') };
       }
     },
     [connectionMode, currentUser?.id, profiles, pushToast, roles]
@@ -1315,105 +1499,400 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const adminCreateUser = useCallback(
     async (input: {
-      email: string;
+      username: string;
       password: string;
       full_name: string;
       division: string;
       phone: string;
       role_id: string;
     }) => {
-      const cleanEmail = input.email.trim().toLowerCase();
+      const check = validateUsername(input.username);
+      if (!check.valid) {
+        return { ok: false, message: check.error || 'Format username tidak valid.' };
+      }
+      const cleanUsername = check.username;
+      const internalEmail = usernameToSyntheticEmail(cleanUsername);
       const cleanName = input.full_name.trim();
-      const cleanDivision = input.division.trim() || 'IT Support';
+      const cleanDivision = input.division.trim();
       const cleanPhone = input.phone.trim();
       const role = roles.find((r) => r.id === input.role_id);
 
-      if (!cleanEmail || !cleanName) {
-        return { ok: false, message: 'Nama lengkap dan email wajib diisi.' };
+      if (!cleanName) {
+        return { ok: false, message: 'Nama lengkap wajib diisi.' };
       }
+      if (!input.role_id) {
+        return { ok: false, message: 'Role / Hak Akses wajib dipilih.' };
+      }
+
+      const duplicate = profiles.some(
+        (p) => deriveUsernameFromProfile(p) === cleanUsername
+      );
+      if (duplicate) {
+        return {
+          ok: false,
+          message: 'Username tersebut sudah digunakan. Silakan pilih username lain.',
+        };
+      }
+
       if (connectionMode === 'supabase') {
         if (!input.password || input.password.length < 6) {
           return { ok: false, message: 'Kata sandi awal minimal 6 karakter.' };
         }
         try {
-          const tempClient = createEphemeralSupabaseClient();
-          const { data, error } = await tempClient.auth.signUp({
-            email: cleanEmail,
+          // Call deployed Edge Function clever-endpoint with explicit Authorization Bearer + apikey headers
+          const res = await invokeAdminEdgeFunction<{
+            ok?: boolean;
+            id?: string;
+            username?: string;
+            error?: string;
+          }>(EDGE_FN_CREATE_USER, {
+            username: cleanUsername,
+            email: internalEmail,
             password: input.password,
-            options: {
-              data: { full_name: cleanName, division: cleanDivision },
-            },
+            full_name: cleanName,
+            division: cleanDivision,
+            phone: cleanPhone,
+            role_id: input.role_id,
+            must_change_password: false,
           });
-          if (error) {
-            return { ok: false, message: error.message };
-          }
-          const newUserId = data.user?.id;
-          if (newUserId) {
-            // Best-effort update of role, division, and phone using the Admin IT active session
-            const { error: profileErr } = await getSupabaseClient()
-              .from('profiles')
-              .update({
-                full_name: cleanName,
-                division: cleanDivision,
-                phone: cleanPhone,
-                role_id: input.role_id,
-                is_active: true,
-              })
-              .eq('id', newUserId);
 
-            if (currentUser?.id) {
-              await loadSupabaseData(currentUser.id);
-            }
-
-            if (profileErr) {
-              return {
-                ok: true,
-                message: `Akun ${cleanEmail} berhasil dibuat. Jika belum muncul, pastikan user sudah konfirmasi email lalu atur role "${role?.name || ''}" melalui tombol Edit.`,
-              };
-            }
+          if (!res.ok) {
+            return {
+              ok: false,
+              message: mapAuthErrorMessage(
+                res.errorMessage || `HTTP ${res.status}`,
+                'create_user',
+                res.status || undefined
+              ),
+            };
           }
-          const needsConfirm = !data.session;
-          pushToast('success', `Akun ${cleanName} berhasil ditambahkan.`);
+
+          if (currentUser?.id) {
+            await loadSupabaseData(currentUser.id);
+          }
+
+          pushToast('success', `Akun "${cleanUsername}" berhasil dibuat.`);
           return {
             ok: true,
-            message: needsConfirm
-              ? `Akun ${cleanEmail} berhasil dibuat. Tautan verifikasi dikirim ke email user sebelum login pertama.`
-              : `Akun ${cleanEmail} siap digunakan dengan role ${role?.name || '-'}.`,
+            message: `Akun "${cleanUsername}" aktif dan siap login dengan role ${role?.name || '-'}.`,
           };
         } catch (err) {
-          return {
-            ok: false,
-            message: err instanceof Error ? err.message : 'Gagal membuat akun baru di Supabase.',
-          };
+          return { ok: false, message: mapAuthErrorMessage(err, 'create_user') };
         }
       }
 
       // Demo / Offline IndexedDB mode
       return saveUserProfile({
-        email: cleanEmail,
+        username: cleanUsername,
+        email: internalEmail,
         full_name: cleanName,
-        division: cleanDivision,
+        division: cleanDivision || 'IT Support',
         phone: cleanPhone,
         role_id: input.role_id,
         is_active: true,
+        must_change_password: false,
       });
     },
-    [connectionMode, currentUser?.id, loadSupabaseData, pushToast, roles, saveUserProfile]
+    [connectionMode, currentUser?.id, loadSupabaseData, profiles, pushToast, roles, saveUserProfile]
   );
 
   const toggleUserActive = useCallback(
-    async (user: UserProfile) => {
+    async (user: UserProfile): Promise<{ ok: boolean; message: string }> => {
       if (user.id === currentUser?.id) {
-        pushToast('error', 'Anda tidak dapat menonaktifkan akun Anda sendiri.');
-        return;
+        const msg = 'Anda tidak dapat menonaktifkan akun Anda sendiri.';
+        pushToast('error', msg);
+        return { ok: false, message: msg };
       }
-      await saveUserProfile({
+      const nextActive = !user.is_active;
+      const res = await saveUserProfile({
         ...user,
-        is_active: !user.is_active,
+        is_active: nextActive,
       });
+      if (!res.ok) {
+        pushToast('error', res.message);
+        return res;
+      }
+      return {
+        ok: true,
+        message: nextActive
+          ? `Akun "@${deriveUsernameFromProfile(user)}" berhasil diaktifkan kembali.`
+          : `Akun "@${deriveUsernameFromProfile(user)}" berhasil dinonaktifkan.`,
+      };
     },
     [currentUser?.id, pushToast, saveUserProfile]
   );
+
+  const deleteUserProfile = useCallback(
+    async (user: UserProfile): Promise<{ ok: boolean; message: string }> => {
+      if (user.id === currentUser?.id) {
+        const msg = 'Anda tidak dapat menghapus akun Anda sendiri.';
+        pushToast('error', msg);
+        return { ok: false, message: msg };
+      }
+      const uname = deriveUsernameFromProfile(user);
+      try {
+        if (connectionMode === 'supabase') {
+          const { error } = await getSupabaseClient().from('profiles').delete().eq('id', user.id);
+          if (error) {
+            const msg = mapAuthErrorMessage(error, 'delete_user');
+            pushToast('error', msg);
+            return { ok: false, message: msg };
+          }
+        } else {
+          await deleteLocalItem('profiles', user.id);
+        }
+        setProfiles((prev) => prev.filter((p) => p.id !== user.id));
+        const msg = `Profil akun "@${uname}" telah dihapus dari daftar user.`;
+        pushToast('success', msg);
+        return { ok: true, message: msg };
+      } catch (err) {
+        const msg = mapAuthErrorMessage(err, 'delete_user');
+        pushToast('error', msg);
+        return { ok: false, message: msg };
+      }
+    },
+    [connectionMode, currentUser?.id, pushToast]
+  );
+
+  const resetUserPasswordToDefault = useCallback(
+    async (user: UserProfile): Promise<{ ok: boolean; message: string; resetAt?: string }> => {
+      const uname = deriveUsernameFromProfile(user);
+      const resetAt = new Date().toISOString();
+
+      if (connectionMode !== 'supabase') {
+        const updated: UserProfile = {
+          ...user,
+          must_change_password: true,
+          updated_at: resetAt,
+        };
+        await putLocalItem('profiles', updated);
+        setProfiles((prev) => prev.map((p) => (p.id === user.id ? updated : p)));
+        pushToast(
+          'success',
+          `Simulasi (Mode Offline): kata sandi "${uname}" direset ke default 123456.`
+        );
+        return {
+          ok: true,
+          resetAt,
+          message: `Simulasi (Mode Offline): kata sandi akun "${uname}" telah disetel ke default 123456 dan wajib diganti saat login berikutnya.`,
+        };
+      }
+
+      try {
+        // Call deployed Edge Function clever-action with explicit Bearer + apikey headers; send both user_id & userId
+        const res = await invokeAdminEdgeFunction<{
+          ok?: boolean;
+          reset_at?: string;
+          error?: string;
+        }>(EDGE_FN_RESET_PASSWORD, {
+          user_id: user.id,
+          userId: user.id,
+          username: uname,
+        });
+
+        if (!res.ok) {
+          const msg = mapAuthErrorMessage(
+            res.errorMessage || `HTTP ${res.status}`,
+            'reset_password',
+            res.status || undefined
+          );
+          pushToast('error', msg);
+          return { ok: false, message: msg };
+        }
+
+        const serverResetAt =
+          typeof res.data?.reset_at === 'string' ? res.data.reset_at : resetAt;
+
+        setProfiles((prev) =>
+          prev.map((p) =>
+            p.id === user.id
+              ? { ...p, must_change_password: true, updated_at: serverResetAt }
+              : p
+          )
+        );
+        if (currentUser?.id === user.id) {
+          setCurrentUser((prev) =>
+            prev ? { ...prev, must_change_password: true, updated_at: serverResetAt } : prev
+          );
+          setPasswordChangeForced(true);
+        }
+
+        pushToast('success', `Kata sandi akun "${uname}" berhasil direset ke default.`);
+        return {
+          ok: true,
+          resetAt: serverResetAt,
+          message: `Kata sandi akun "${uname}" berhasil direset ke default 123456. Pengguna akan diminta mengganti kata sandi saat login berikutnya.`,
+        };
+      } catch (err) {
+        const msg = mapAuthErrorMessage(err, 'reset_password');
+        pushToast('error', msg);
+        return { ok: false, message: msg };
+      }
+    },
+    [connectionMode, currentUser?.id, pushToast]
+  );
+
+  const completePasswordRecovery = useCallback(
+    async (newPassword: string): Promise<{ ok: boolean; message: string }> => {
+      if (!newPassword || newPassword.length < 6) {
+        return { ok: false, message: 'Kata sandi baru minimal 6 karakter.' };
+      }
+      if (connectionMode !== 'supabase') {
+        setPasswordRecoveryActive(false);
+        setPasswordChangeForced(false);
+        if (currentUser) {
+          const updated: UserProfile = { ...currentUser, must_change_password: false };
+          await putLocalItem('profiles', updated);
+          setCurrentUser(updated);
+          setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        }
+        pushToast('success', 'Kata sandi baru berhasil disimpan.');
+        return { ok: true, message: 'Kata sandi berhasil diperbarui.' };
+      }
+      try {
+        const client = getSupabaseClient();
+        const { error } = await client.auth.updateUser({
+          password: newPassword,
+        });
+        if (error) return { ok: false, message: mapAuthErrorMessage(error, 'change_password') };
+
+        // Clear must_change_password flag via safe self-only RPC (fallback direct update)
+        if (currentUser?.id) {
+          const { error: rpcErr } = await client.rpc('clear_must_change_password');
+          if (rpcErr) {
+            await client
+              .from('profiles')
+              .update({ must_change_password: false, updated_at: new Date().toISOString() })
+              .eq('id', currentUser.id);
+          }
+          setCurrentUser((prev) => (prev ? { ...prev, must_change_password: false } : prev));
+          setProfiles((prev) =>
+            prev.map((p) =>
+              p.id === currentUser.id ? { ...p, must_change_password: false } : p
+            )
+          );
+        }
+
+        setPasswordRecoveryActive(false);
+        setPasswordChangeForced(false);
+        if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+          window.history.replaceState(null, '', window.location.pathname + window.location.search);
+        }
+        pushToast('success', 'Kata sandi baru berhasil disimpan.');
+        return { ok: true, message: 'Kata sandi berhasil diperbarui.' };
+      } catch (err) {
+        return { ok: false, message: mapAuthErrorMessage(err, 'change_password') };
+      }
+    },
+    [connectionMode, currentUser, pushToast]
+  );
+
+  const updateAppName = useCallback(
+    async (nextName: string): Promise<{ ok: boolean; message: string }> => {
+      const trimmed = nextName.trim().slice(0, 48);
+      if (trimmed.length < 2) {
+        return { ok: false, message: 'Nama aplikasi minimal 2 karakter.' };
+      }
+      setAppName(trimmed);
+      try {
+        localStorage.setItem(APP_NAME_KEY, trimmed);
+      } catch {
+        // ignore storage quota errors
+      }
+      if (connectionMode === 'supabase' && currentUser?.id) {
+        try {
+          const client = getSupabaseClient();
+          const { error } = await client.from('app_settings').upsert(
+            {
+              key: 'app_name',
+              value: trimmed,
+              updated_at: new Date().toISOString(),
+            },
+            { onConflict: 'key' }
+          );
+          if (error) {
+            const msg = `Nama aplikasi diperbarui di perangkat ini (${trimmed}). Sinkronisasi server akan aktif setelah tabel app_settings dibuat.`;
+            pushToast('success', msg);
+            return { ok: true, message: msg };
+          }
+        } catch {
+          const msg = `Nama aplikasi diperbarui di perangkat ini (${trimmed}).`;
+          pushToast('success', msg);
+          return { ok: true, message: msg };
+        }
+      }
+      const okMsg = `Nama aplikasi berhasil diubah menjadi "${trimmed}".`;
+      pushToast('success', okMsg);
+      return { ok: true, message: okMsg };
+    },
+    [connectionMode, currentUser?.id, pushToast]
+  );
+
+  const updateSelfProfile = useCallback(
+    async (input: { full_name: string; phone: string }): Promise<{ ok: boolean; message: string }> => {
+      if (!currentUser) {
+        return { ok: false, message: 'Sesi pengguna tidak ditemukan.' };
+      }
+      const cleanName = input.full_name.trim();
+      const cleanPhone = input.phone.trim();
+      if (cleanName.length < 2) {
+        return { ok: false, message: 'Nama lengkap minimal 2 karakter.' };
+      }
+
+      if (connectionMode !== 'supabase') {
+        const updated: UserProfile = {
+          ...currentUser,
+          full_name: cleanName,
+          phone: cleanPhone,
+        };
+        await putLocalItem('profiles', updated);
+        setCurrentUser(updated);
+        setProfiles((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
+        pushToast('success', 'Profil diri berhasil diperbarui.');
+        return { ok: true, message: 'Profil diri berhasil diperbarui.' };
+      }
+
+      try {
+        const client = getSupabaseClient();
+        const { error } = await client
+          .from('profiles')
+          .update({
+            full_name: cleanName,
+            phone: cleanPhone,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', currentUser.id);
+
+        if (error) {
+          return { ok: false, message: error.message || 'Gagal memperbarui profil diri.' };
+        }
+        setCurrentUser((prev) =>
+          prev ? { ...prev, full_name: cleanName, phone: cleanPhone } : prev
+        );
+        setProfiles((prev) =>
+          prev.map((p) =>
+            p.id === currentUser.id
+              ? { ...p, full_name: cleanName, phone: cleanPhone }
+              : p
+          )
+        );
+        pushToast('success', 'Profil diri berhasil diperbarui.');
+        return { ok: true, message: 'Profil diri berhasil diperbarui.' };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Gagal memperbarui profil diri.';
+        return { ok: false, message: msg };
+      }
+    },
+    [connectionMode, currentUser, pushToast]
+  );
+
+  const dismissPasswordRecovery = useCallback(() => {
+    if (passwordChangeForced) return;
+    setPasswordRecoveryActive(false);
+    if (typeof window !== 'undefined' && window.location.hash.includes('type=recovery')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [passwordChangeForced]);
 
   const createCustomRole = useCallback(
     async (name: string, description: string): Promise<boolean> => {
@@ -1642,9 +2121,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       let photoPath = existing?.photo_path || '';
       let photoUrl = input.preset_photo_token ?? existing?.photo_url ?? `preset:${input.category}`;
+      const oldPhotoPath =
+        existing?.photo_path && !existing.photo_path.startsWith('local/')
+          ? existing.photo_path
+          : '';
+      let newlyUploadedPath = '';
+      let replacingOldPhoto = false;
 
       try {
         if (input.photo_blob) {
+          replacingOldPhoto = Boolean(oldPhotoPath);
           if (useSupabaseAssets) {
             const safeName = (input.photo_file_name || `asset_${Date.now()}.webp`).replace(
               /[^a-zA-Z0-9._-]/g,
@@ -1658,19 +2144,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 upsert: false,
               });
             if (upErr) {
-              pushToast('error', `Gagal upload foto aset: ${upErr.message}`);
-            } else {
-              photoPath = path;
-              const { data: signed } = await getSupabaseClient()
-                .storage.from(ASSET_STORAGE_BUCKET)
-                .createSignedUrl(path, 60 * 60 * 6);
-              photoUrl = signed?.signedUrl || '';
+              throw new Error(`Gagal upload foto aset: ${upErr.message}`);
             }
+            photoPath = path;
+            newlyUploadedPath = path;
+            const { data: signed } = await getSupabaseClient()
+              .storage.from(ASSET_STORAGE_BUCKET)
+              .createSignedUrl(path, 60 * 60 * 6);
+            photoUrl = signed?.signedUrl || '';
           } else {
             photoPath = `local/assets/${cleanCode}_${Date.now()}`;
             photoUrl = await blobToDataUrl(input.photo_blob);
           }
         } else if (input.preset_photo_token) {
+          replacingOldPhoto = Boolean(oldPhotoPath);
           photoPath = '';
           photoUrl = input.preset_photo_token;
         }
@@ -1722,6 +2209,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await putLocalItem('assets', saved);
         }
 
+        // Remove old photo from Storage after DB save succeeds
+        let oldPhotoWarn = '';
+        if (useSupabaseAssets && replacingOldPhoto && oldPhotoPath && oldPhotoPath !== photoPath) {
+          const { error: rmOldErr } = await getSupabaseClient()
+            .storage.from(ASSET_STORAGE_BUCKET)
+            .remove([oldPhotoPath]);
+          if (rmOldErr) oldPhotoWarn = rmOldErr.message;
+        }
+
         setAssets((prev) => {
           const filtered = prev.filter((a) => a.id !== saved.id);
           return [saved, ...filtered];
@@ -1739,7 +2235,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           } else {
             await recordAssetHistoryInternal(saved.id, 'Data aset diperbarui', null, null, null);
           }
-          pushToast('success', `Aset ${saved.asset_code} diperbarui.`);
+          if (oldPhotoWarn) {
+            pushToast('error', `Aset diperbarui, namun foto lama gagal dihapus dari Storage: ${oldPhotoWarn}`);
+          } else {
+            pushToast('success', `Aset ${saved.asset_code} diperbarui.`);
+          }
         } else {
           await recordAssetHistoryInternal(
             saved.id,
@@ -1752,6 +2252,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return saved;
       } catch (err) {
+        // Cleanup newly uploaded file if DB insert/update failed
+        if (useSupabaseAssets && newlyUploadedPath) {
+          await getSupabaseClient()
+            .storage.from(ASSET_STORAGE_BUCKET)
+            .remove([newlyUploadedPath])
+            .catch(() => {});
+        }
         pushToast('error', err instanceof Error ? err.message : 'Gagal menyimpan aset.');
         return null;
       }
@@ -1815,13 +2322,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const target = assets.find((a) => a.id === id);
       const useSupabaseAssets = connectionMode === 'supabase' && assetsSchemaReady;
       try {
+        let storageErrMsg = '';
         if (useSupabaseAssets) {
-          if (target?.photo_path) {
-            await getSupabaseClient()
-              .storage.from(ASSET_STORAGE_BUCKET)
-              .remove([target.photo_path]);
+          const client = getSupabaseClient();
+          let photoPath = target?.photo_path || '';
+          if (!photoPath) {
+            const { data: dbRow } = await client
+              .from('assets')
+              .select('photo_path')
+              .eq('id', id)
+              .maybeSingle();
+            photoPath = (dbRow as { photo_path?: string } | null)?.photo_path || '';
           }
-          const { error } = await getSupabaseClient().from('assets').delete().eq('id', id);
+          if (photoPath && !photoPath.startsWith('local/') && !photoPath.startsWith('preset:')) {
+            const { error: rmErr } = await client.storage
+              .from(ASSET_STORAGE_BUCKET)
+              .remove([photoPath]);
+            if (rmErr) {
+              storageErrMsg = rmErr.message;
+            }
+          }
+          const { error } = await client.from('assets').delete().eq('id', id);
           if (error) throw error;
         } else {
           await deleteLocalItem('assets', id);
@@ -1831,7 +2352,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setAssets((prev) => prev.filter((a) => a.id !== id));
         setAssetHistory((prev) => prev.filter((h) => h.asset_id !== id));
-        pushToast('success', 'Aset berhasil dihapus.');
+        if (storageErrMsg) {
+          pushToast(
+            'error',
+            `Aset dihapus, namun file foto di Storage gagal dihapus: ${storageErrMsg}`
+          );
+        } else {
+          pushToast('success', 'Aset dan file foto terkait berhasil dihapus.');
+        }
         return true;
       } catch (err) {
         pushToast('error', err instanceof Error ? err.message : 'Gagal menghapus aset.');
@@ -2246,10 +2774,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     history,
     attachments,
     loadingData,
+    isRefreshing,
     activeTab,
     setActiveTab,
+    appName,
+    updateAppName,
     theme,
     toggleTheme,
+    reducedMotion,
+    setReducedMotion,
+    toggleReducedMotion,
     can,
     createTicket,
     updateTicket,
@@ -2262,8 +2796,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deleteAsset,
     findAssetByCode,
     saveUserProfile,
+    updateSelfProfile,
     adminCreateUser,
     toggleUserActive,
+    deleteUserProfile,
+    resetUserPasswordToDefault,
+    passwordRecoveryActive,
+    passwordChangeForced,
+    completePasswordRecovery,
+    dismissPasswordRecovery,
     createCustomRole,
     updateRoleInfo,
     saveCategory,

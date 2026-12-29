@@ -1,7 +1,13 @@
 // ============================================================================
 // IT Ops Log — Supabase Edge Function: admin-create-user
+// Membuat akun user berbasis Username (email internal <username>@ops.local)
+// dengan email_confirm: true sehingga tidak memicu batas email Supabase.
+//
 // Deploy via Supabase CLI:
 //   supabase functions deploy admin-create-user
+//
+// Optional Secrets (Supabase Dashboard -> Project Settings -> Edge Functions):
+//   - ALLOWED_ORIGIN=https://tickecting-7ir3.netlify.app
 //
 // Environment variables otomatis tersedia di runtime Supabase Edge Functions:
 //   - SUPABASE_URL
@@ -11,12 +17,22 @@
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
-const ALLOWED_ORIGINS = [
-  Deno.env.get('ALLOWED_ORIGIN') || '',
-  'http://localhost:3000',
-  'https://localhost',
-  'capacitor://localhost',
-].filter(Boolean);
+const USERNAME_RE = /^[a-z0-9._]{3,32}$/;
+
+const envOrigins = (Deno.env.get('ALLOWED_ORIGIN') || '')
+  .split(',')
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = Array.from(
+  new Set([
+    ...envOrigins,
+    'https://tickecting-7ir3.netlify.app',
+    'http://localhost:3000',
+    'https://localhost',
+    'capacitor://localhost',
+  ])
+);
 
 function corsHeaders(req: Request): HeadersInit {
   const origin = req.headers.get('Origin') || '';
@@ -79,23 +95,27 @@ Deno.serve(async (req: Request) => {
       );
     }
 
-    // 2. Validasi input
+    // 2. Validasi input berbasis username
     const body = await req.json();
-    const email = String(body?.email ?? '').trim().toLowerCase();
+    const rawUsername = String(body?.username ?? '').trim().toLowerCase();
+    const username = rawUsername.replace(/\s+/g, '');
     const password = String(body?.password ?? '');
     const fullName = String(body?.full_name ?? '').trim();
-    const division = String(body?.division ?? 'IT Operations').trim();
+    const division = String(body?.division ?? '').trim();
     const phone = String(body?.phone ?? '').trim();
     const roleId = String(body?.role_id ?? '').trim();
+    const mustChangePassword = Boolean(body?.must_change_password ?? false);
 
-    if (!email || !email.includes('@')) {
-      return new Response(JSON.stringify({ error: 'Format email tidak valid.' }), {
-        status: 400,
-        headers: corsHeaders(req),
-      });
+    if (!USERNAME_RE.test(username)) {
+      return new Response(
+        JSON.stringify({
+          error: 'Username wajib 3–32 karakter (hanya huruf kecil, angka, titik, atau underscore).',
+        }),
+        { status: 400, headers: corsHeaders(req) }
+      );
     }
-    if (password.length < 8) {
-      return new Response(JSON.stringify({ error: 'Kata sandi minimal 8 karakter.' }), {
+    if (password.length < 6) {
+      return new Response(JSON.stringify({ error: 'Kata sandi awal minimal 6 karakter.' }), {
         status: 400,
         headers: corsHeaders(req),
       });
@@ -107,51 +127,93 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    // Petakan username ke email internal sintetis (tanpa wajib email asli)
+    const internalEmail = `${username}@ops.local`;
+
     // 3. Buat user menggunakan admin client (hanya di server Edge Function)
     const adminClient = createClient(supabaseUrl, serviceRoleKey, {
       auth: { persistSession: false, autoRefreshToken: false },
     });
 
+    // Cek keunikan username terlebih dahulu agar pesan error ramah
+    const { data: existingProfile } = await adminClient
+      .from('profiles')
+      .select('id')
+      .ilike('username', username)
+      .maybeSingle();
+
+    if (existingProfile) {
+      return new Response(
+        JSON.stringify({ error: 'Username tersebut sudah digunakan. Silakan pilih username lain.' }),
+        { status: 409, headers: corsHeaders(req) }
+      );
+    }
+
     const { data: created, error: createErr } = await adminClient.auth.admin.createUser({
-      email,
+      email: internalEmail,
       password,
       email_confirm: true,
-      user_metadata: { full_name: fullName, division },
+      user_metadata: {
+        username,
+        full_name: fullName,
+        division,
+        must_change_password: mustChangePassword,
+      },
     });
 
     if (createErr || !created.user) {
+      const rawMsg = createErr?.message || '';
+      const isDup =
+        rawMsg.toLowerCase().includes('already') ||
+        rawMsg.toLowerCase().includes('duplicate');
       return new Response(
-        JSON.stringify({ error: createErr?.message || 'Gagal membuat user di Auth.' }),
-        { status: 400, headers: corsHeaders(req) }
+        JSON.stringify({
+          error: isDup
+            ? 'Username tersebut sudah digunakan. Silakan pilih username lain.'
+            : rawMsg || 'Gagal membuat akun pengguna.',
+        }),
+        { status: isDup ? 409 : 400, headers: corsHeaders(req) }
       );
     }
 
     const { error: profileErr } = await adminClient.from('profiles').upsert({
       id: created.user.id,
-      email,
+      email: internalEmail,
+      username,
       full_name: fullName,
       division,
       phone,
       role_id: roleId,
       is_active: true,
+      must_change_password: mustChangePassword,
     });
 
     if (profileErr) {
-      return new Response(JSON.stringify({ error: profileErr.message }), {
-        status: 400,
-        headers: corsHeaders(req),
-      });
+      const isDup = profileErr.code === '23505' || profileErr.message.toLowerCase().includes('duplicate');
+      return new Response(
+        JSON.stringify({
+          error: isDup
+            ? 'Username tersebut sudah digunakan. Silakan pilih username lain.'
+            : profileErr.message,
+        }),
+        { status: isDup ? 409 : 400, headers: corsHeaders(req) }
+      );
     }
 
     return new Response(
-      JSON.stringify({ ok: true, id: created.user.id, email }),
+      JSON.stringify({
+        ok: true,
+        id: created.user.id,
+        username,
+        email: internalEmail,
+      }),
       { status: 201, headers: corsHeaders(req) }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Terjadi kesalahan server.';
-    return new Response(JSON.stringify({ error: message }), {
-      status: 500,
-      headers: corsHeaders(req),
-    });
+    console.error('[admin-create-user]', err);
+    return new Response(
+      JSON.stringify({ error: 'Terjadi gangguan pada server saat membuat akun.' }),
+      { status: 500, headers: corsHeaders(req) }
+    );
   }
 });

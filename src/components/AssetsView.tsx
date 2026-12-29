@@ -1,16 +1,18 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Database,
+  Loader2,
   Plus,
   QrCode,
+  RefreshCw,
   Search,
   Upload,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
-  generateAssetCodePrefix,
+  generateAutoAssetCode,
   getConditionTextClass,
   getPresetSvgDataUrl,
   makePresetToken,
@@ -26,6 +28,7 @@ import {
 import { AssetDetailDrawer } from './AssetDetailDrawer';
 import { AssetQRLabelModal, AssetQRPreview } from './AssetQRLabelModal';
 import { LightboxModal, type LightboxItem } from './LightboxModal';
+import { AssetsSkeleton } from './MotionPrimitives';
 
 interface AssetsViewProps {
   onReportAssetIssue: (asset: Asset) => void;
@@ -46,6 +49,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     can,
     connectionMode,
     assetsSchemaReady,
+    loadingData,
     saveAsset,
     setActiveTab,
     pushToast,
@@ -82,24 +86,37 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const [photoPreview, setPhotoPreview] = useState('');
   const [photoStats, setPhotoStats] = useState('');
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
 
   const cameraRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const canCreate = can('assets', 'create');
 
-  const suggestCode = (cat: AssetCategory): string => {
-    const prefix = generateAssetCodePrefix(cat);
-    const maxNum = assets.reduce((max, a) => {
-      if (a.asset_code.startsWith(prefix)) {
-        const m = a.asset_code.match(/(\d+)$/);
-        const n = m ? parseInt(m[1], 10) : 0;
-        return n > max ? n : max;
-      }
-      return max;
-    }, 0);
-    return `${prefix}-${String(maxNum + 1).padStart(3, '0')}`;
-  };
+  const suggestCode = (cat: AssetCategory): string =>
+    generateAutoAssetCode(cat, assets);
+
+  const duplicateAsset = useMemo(() => {
+    const normalized = assetCode.trim().toUpperCase();
+    if (!normalized) return null;
+    return (
+      assets.find(
+        (a) =>
+          a.asset_code.trim().toUpperCase() === normalized &&
+          a.id !== editing?.id
+      ) || null
+    );
+  }, [assetCode, assets, editing?.id]);
+
+  // Rev 1: Close modal with Escape key only when not saving
+  useEffect(() => {
+    if (!formOpen) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !saving) setFormOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [formOpen, saving]);
 
   const openCreate = () => {
     setEditing(null);
@@ -156,7 +173,14 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       setPhotoMime(res.mime_type);
       setPhotoFileName(res.file_name);
       setPhotoPreview(res.preview_url);
-      setPhotoStats(`${formatBytes(res.original_size_bytes)} → ${formatBytes(res.size_bytes)}`);
+      const savedPct =
+        res.original_size_bytes > 0
+          ? Math.round(((res.original_size_bytes - res.size_bytes) / res.original_size_bytes) * 100)
+          : 0;
+      const pctSuffix = savedPct > 0 ? ` (-${savedPct}%)` : '';
+      setPhotoStats(
+        `${formatBytes(res.original_size_bytes)} → ${formatBytes(res.size_bytes)}${pctSuffix}`
+      );
     } catch (err) {
       pushToast('error', err instanceof Error ? err.message : 'Gagal memproses foto aset.');
     }
@@ -164,11 +188,25 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingRef.current) return;
+    const cleanedCode = assetCode.trim().toUpperCase();
+    if (!cleanedCode) {
+      pushToast('error', 'Kode Aset wajib diisi atau klik Auto Generate.');
+      return;
+    }
+    if (duplicateAsset) {
+      pushToast(
+        'error',
+        `Kode Aset "${cleanedCode}" sudah dipakai oleh "${duplicateAsset.name}". Gunakan kode unik lain.`
+      );
+      return;
+    }
+    savingRef.current = true;
     setSaving(true);
     try {
       const saved = await saveAsset({
         id: editing?.id,
-        asset_code: assetCode,
+        asset_code: cleanedCode,
         name,
         serial_number: serialNumber,
         category,
@@ -184,6 +222,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       });
       if (saved) setFormOpen(false);
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -391,7 +430,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
       </div>
 
       {/* Asset Cards Grid */}
-      {filtered.length === 0 ? (
+      {loadingData && assets.length === 0 ? (
+        <AssetsSkeleton />
+      ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-2">
           <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
             Tidak ada data aset yang sesuai.
@@ -409,7 +450,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               <div
                 key={asset.id}
                 onClick={() => setSelectedAssetId(asset.id)}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col hover:border-blue-400 dark:hover:border-blue-600 transition-colors cursor-pointer"
+                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col hover:border-blue-400 dark:hover:border-blue-600 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] transition-all cursor-pointer"
               >
                 <div className="aspect-[16/10] w-full bg-slate-100 dark:bg-slate-800 overflow-hidden border-b border-slate-100 dark:border-slate-800">
                   <img
@@ -470,20 +511,18 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           role="dialog"
           aria-modal="true"
           className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs sm:p-4"
-          onClick={() => setFormOpen(false)}
         >
-          <div
-            className="w-full sm:max-w-2xl max-h-[94vh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <div className="itops-modal-enter w-full sm:max-w-2xl max-h-[94vh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
               <h3 className="text-base font-bold text-slate-900 dark:text-slate-100">
                 {editing ? `Edit Aset ${editing.asset_code}` : 'Tambah Aset Baru'}
               </h3>
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setFormOpen(false)}
-                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                aria-label="Tutup form aset"
+                className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -523,14 +562,39 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                     Kode Aset (Unik) *
                   </label>
-                  <input
-                    type="text"
-                    required
-                    value={assetCode}
-                    onChange={(e) => setAssetCode(e.target.value.toUpperCase())}
-                    placeholder="AST-PRN-001"
-                    className="w-full min-h-[42px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono uppercase"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      value={assetCode}
+                      onChange={(e) => setAssetCode(e.target.value.toUpperCase())}
+                      placeholder="AST-PRN-2026-001"
+                      aria-invalid={Boolean(duplicateAsset)}
+                      className={`flex-1 min-w-0 min-h-[42px] px-3 rounded-lg border bg-white dark:bg-slate-950 text-sm font-mono uppercase ${
+                        duplicateAsset
+                          ? 'border-red-500 dark:border-red-500 focus:outline-red-500'
+                          : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setAssetCode(suggestCode(category))}
+                      title="Buat kode aset otomatis sesuai kategori & tahun"
+                      className="min-h-[42px] inline-flex items-center gap-1 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Auto Generate</span>
+                    </button>
+                  </div>
+                  {duplicateAsset ? (
+                    <p className="mt-1 text-[11px] font-medium text-red-600 dark:text-red-400">
+                      Kode sudah dipakai oleh &ldquo;{duplicateAsset.name}&rdquo;. Silakan ubah manual atau klik Auto Generate.
+                    </p>
+                  ) : (
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      Bisa ketik manual atau klik <strong>Auto Generate</strong> (tetap bisa diedit).
+                    </p>
+                  )}
                 </div>
 
                 <div className="sm:col-span-2">
@@ -792,7 +856,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                     </div>
                     <div className="flex-1 space-y-2">
                       <p className="text-xs text-slate-600 dark:text-slate-400">
-                        Foto otomatis dikompresi sebelum disimpan ke bucket <code className="font-mono">asset-photos</code>.
+                        Foto otomatis di-resize &amp; dikompresi (maks. 1280px, WebP/JPEG ~78%, orientasi EXIF terjaga) sebelum disimpan ke <code className="font-mono">asset-photos</code>.
                         {photoStats && (
                           <span className="block mt-0.5 font-mono text-emerald-700 dark:text-emerald-400">
                             Ukuran: {photoStats}
@@ -849,18 +913,22 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 pb-safe">
               <button
                 type="button"
+                disabled={saving}
                 onClick={() => setFormOpen(false)}
-                className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium cursor-pointer"
+                className="min-h-[42px] px-4 rounded-xl border border-slate-300 dark:border-slate-700 text-sm font-medium disabled:opacity-40 cursor-pointer"
               >
                 Batal
               </button>
               <button
                 type="submit"
                 form="asset-master-form"
-                disabled={saving}
-                className="min-h-[42px] px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold cursor-pointer"
+                disabled={saving || Boolean(duplicateAsset)}
+                className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold cursor-pointer"
               >
-                {saving ? 'Menyimpan...' : editing ? 'Simpan Perubahan' : 'Simpan Aset'}
+                {saving && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>
+                  {saving ? 'Memproses...' : editing ? 'Simpan Perubahan' : 'Simpan Aset'}
+                </span>
               </button>
             </div>
           </div>

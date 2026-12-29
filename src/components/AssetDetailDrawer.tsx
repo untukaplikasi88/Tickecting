@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   Edit3,
@@ -42,6 +42,17 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [customLightboxItems, setCustomLightboxItems] = useState<LightboxItem[] | null>(null);
   const [customLightboxIdx, setCustomLightboxIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!assetId) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && lightboxIdx === null && customLightboxIdx === null) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [assetId, customLightboxIdx, lightboxIdx, onClose]);
 
   const asset = assets.find((a) => a.id === assetId);
 
@@ -103,11 +114,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
       aria-modal="true"
       aria-label={`Detail aset ${asset.asset_code}`}
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-xs"
-      onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className="itops-drawer-enter w-full max-w-2xl h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">

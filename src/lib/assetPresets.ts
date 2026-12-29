@@ -149,7 +149,32 @@ export function generateAssetCodePrefix(category: AssetCategory): string {
       return 'AST-MON';
     case 'Server':
       return 'AST-SRV';
-    default:
-      return 'AST-ETC';
+    default: {
+      const cleaned = String(category || '')
+        .toUpperCase()
+        .replace(/[^A-Z0-9]/g, '');
+      const tag = cleaned.slice(0, 3) || 'ETC';
+      return `AST-${tag}`;
+    }
   }
+}
+
+/** Format: AST-<KATEGORI>-<TAHUN>-<URUT3>, e.g. AST-PRN-2026-001 */
+export function generateAutoAssetCode(
+  category: AssetCategory,
+  existingAssets: Pick<Asset, 'asset_code'>[],
+  year: number = new Date().getFullYear()
+): string {
+  const prefix = `${generateAssetCodePrefix(category)}-${year}`;
+  const regex = new RegExp(`^${prefix}-(\\d+)$`, 'i');
+  let maxSeq = 0;
+  for (const a of existingAssets) {
+    const code = (a.asset_code || '').trim().toUpperCase();
+    const match = code.match(regex);
+    if (match) {
+      const n = parseInt(match[1], 10);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return `${prefix}-${String(maxSeq + 1).padStart(3, '0')}`;
 }

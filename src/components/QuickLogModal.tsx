@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { MessageSquareText, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Loader2, MessageSquareText, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { fromLocalDateTimeInput, toLocalDateTimeInput } from '../lib/exportUtils';
 import { parseQuickText } from '../lib/smartParse';
@@ -60,6 +60,7 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
   const [drafts, setDrafts] = useState<PendingAttachmentDraft[]>([]);
   const [defaultAttType, setDefaultAttType] = useState<AttachmentType>('Foto Masalah');
   const [submitting, setSubmitting] = useState(false);
+  const submittingRef = useRef(false);
 
   useEffect(() => {
     if (open) {
@@ -82,11 +83,11 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
   useEffect(() => {
     if (!open) return;
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !submitting) onClose();
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [open, onClose]);
+  }, [open, onClose, submitting]);
 
   if (!open) return null;
 
@@ -133,6 +134,7 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submittingRef.current) return;
     if (!title.trim()) {
       pushToast('error', 'Judul / Ringkasan wajib diisi.');
       return;
@@ -142,6 +144,7 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
       return;
     }
     const selectedPic = profiles.find((p) => p.id === picId);
+    submittingRef.current = true;
     setSubmitting(true);
     try {
       const created = await createTicket({
@@ -168,6 +171,7 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
         setActiveTab('tickets');
       }
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -178,11 +182,9 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
       aria-modal="true"
       aria-label="Catat Log IT Baru"
       className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-slate-950/60 backdrop-blur-sm sm:p-4"
-      onClick={onClose}
     >
       <div
-        className="w-full sm:max-w-3xl max-h-[94vh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className="itops-modal-enter w-full sm:max-w-3xl max-h-[94vh] sm:max-h-[90vh] flex flex-col rounded-t-2xl sm:rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
       >
         {/* Mobile grab handle */}
         <div className="sm:hidden pt-2.5 flex justify-center">
@@ -201,9 +203,10 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
           </div>
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
             aria-label="Tutup form"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -491,8 +494,9 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
         <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 pb-safe">
           <button
             type="button"
+            disabled={submitting}
             onClick={onClose}
-            className="min-h-[42px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 cursor-pointer"
+            className="min-h-[42px] px-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-sm font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           >
             Batal
           </button>
@@ -500,9 +504,10 @@ export const QuickLogModal: React.FC<QuickLogModalProps> = ({
             type="submit"
             form="quick-log-form"
             disabled={submitting}
-            className="min-h-[42px] px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-sm font-semibold transition-colors cursor-pointer"
+            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-sm font-semibold transition-colors cursor-pointer"
           >
-            {submitting ? 'Menyimpan...' : 'Simpan Log IT'}
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            <span>{submitting ? 'Memproses...' : 'Simpan Log IT'}</span>
           </button>
         </div>
       </div>

@@ -10,6 +10,8 @@ export const SUPABASE_PUBLISHABLE_KEY =
 
 export const STORAGE_BUCKET = 'ticket-attachments';
 export const ASSET_STORAGE_BUCKET = 'asset-photos';
+export const EDGE_FN_CREATE_USER = 'clever-endpoint';
+export const EDGE_FN_RESET_PASSWORD = 'clever-action';
 
 export const isSupabaseConfigured =
   Boolean(SUPABASE_URL) &&
@@ -130,5 +132,104 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
       schemaReady: false,
       detail: `Tidak dapat menjangkau Supabase (${message}). Beralih ke Mode Demo / Offline.`,
     };
+  }
+}
+
+export interface EdgeFunctionCallResult<T = Record<string, unknown>> {
+  ok: boolean;
+  status: number;
+  data?: T;
+  errorMessage?: string;
+}
+
+/**
+ * Calls a Supabase Edge Function with explicit Authorization Bearer <access_token>
+ * from the active admin session and apikey publishable key, plus a 20s timeout.
+ */
+export async function invokeAdminEdgeFunction<T = Record<string, unknown>>(
+  functionName: string,
+  payload: Record<string, unknown>,
+  timeoutMs = 20000
+): Promise<EdgeFunctionCallResult<T>> {
+  const client = getSupabaseClient();
+  let { data: sessionData } = await client.auth.getSession();
+  let accessToken = sessionData.session?.access_token;
+
+  if (!accessToken) {
+    const refreshed = await client.auth.refreshSession();
+    accessToken = refreshed.data.session?.access_token;
+  }
+
+  if (!accessToken) {
+    return {
+      ok: false,
+      status: 401,
+      errorMessage: 'Sesi pengguna tidak valid.',
+    };
+  }
+
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(
+      `${SUPABASE_URL.replace(/\/+$/, '')}/functions/v1/${functionName}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          apikey: SUPABASE_PUBLISHABLE_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      }
+    );
+
+    const rawText = await response.text();
+    let parsed: Record<string, unknown> | null = null;
+    if (rawText) {
+      try {
+        parsed = JSON.parse(rawText) as Record<string, unknown>;
+      } catch {
+        parsed = null;
+      }
+    }
+
+    if (!response.ok) {
+      const serverErr =
+        (parsed && typeof parsed.error === 'string' && parsed.error) ||
+        (parsed && typeof parsed.message === 'string' && parsed.message) ||
+        rawText ||
+        `HTTP ${response.status}`;
+      return {
+        ok: false,
+        status: response.status,
+        errorMessage: serverErr,
+      };
+    }
+
+    if (parsed && typeof parsed.error === 'string' && parsed.error) {
+      return {
+        ok: false,
+        status: 400,
+        errorMessage: parsed.error,
+      };
+    }
+
+    return {
+      ok: true,
+      status: response.status,
+      data: (parsed || {}) as T,
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Network error';
+    return {
+      ok: false,
+      status: 0,
+      errorMessage: msg,
+    };
+  } finally {
+    window.clearTimeout(timer);
   }
 }

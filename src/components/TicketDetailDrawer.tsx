@@ -94,11 +94,13 @@ export const TicketDetailDrawer: React.FC<TicketDetailDrawerProps> = ({
   useEffect(() => {
     if (!ticketId) return;
     const onEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && lightboxIndex === null) onClose();
+      if (e.key === 'Escape' && lightboxIndex === null && !saving && !uploadingPhotos) {
+        onClose();
+      }
     };
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
-  }, [lightboxIndex, onClose, ticketId]);
+  }, [lightboxIndex, onClose, saving, ticketId, uploadingPhotos]);
 
   if (!ticketId || !ticket) return null;
 
@@ -170,11 +172,9 @@ export const TicketDetailDrawer: React.FC<TicketDetailDrawerProps> = ({
       aria-modal="true"
       aria-label={`Detail tiket ${ticket.ticket_code}`}
       className="fixed inset-0 z-50 flex justify-end bg-slate-950/55 backdrop-blur-xs"
-      onClick={onClose}
     >
       <div
-        className="w-full max-w-2xl h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
-        onClick={(e) => e.stopPropagation()}
+        className="itops-drawer-enter w-full max-w-2xl h-full flex flex-col bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-start justify-between gap-3">
@@ -199,9 +199,10 @@ export const TicketDetailDrawer: React.FC<TicketDetailDrawerProps> = ({
 
           <button
             type="button"
+            disabled={saving || uploadingPhotos}
             onClick={onClose}
             aria-label="Tutup detail"
-            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer shrink-0"
+            className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>

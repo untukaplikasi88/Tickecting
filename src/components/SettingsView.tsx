@@ -1,17 +1,24 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Copy,
   Database,
   Download,
+  Eye,
+  EyeOff,
   HardDrive,
+  KeyRound,
+  Loader2,
   LogOut,
   Moon,
   RefreshCw,
   Sun,
+  Type,
   Upload,
+  UserRound,
+  Zap,
 } from 'lucide-react';
-import { useApp } from '../context/AppContext';
+import { DEFAULT_APP_NAME, useApp } from '../context/AppContext';
 import {
   downloadFile,
   exportBackupJSON,
@@ -22,6 +29,7 @@ import {
   SUPABASE_MASTER_DATA_SQL_MIGRATION,
   SUPABASE_REALTIME_HARDENING_SQL_MIGRATION,
   SUPABASE_SQL_MIGRATION,
+  SUPABASE_USERNAME_AUTH_SQL_MIGRATION,
 } from '../lib/sqlMigrationText';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../lib/supabase';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -40,8 +48,15 @@ export const SettingsView: React.FC = () => {
     retryConnection,
     theme,
     toggleTheme,
+    reducedMotion,
+    toggleReducedMotion,
     roles,
     currentUser,
+    can,
+    appName,
+    updateAppName,
+    updateSelfProfile,
+    completePasswordRecovery,
     simulatedRoleId,
     setSimulatedRoleId,
     buildBackupPayload,
@@ -50,19 +65,131 @@ export const SettingsView: React.FC = () => {
     logout,
   } = useApp();
 
+  const canEditSettings = can('settings', 'edit');
+
+  // App Name form state
+  const [appNameDraft, setAppNameDraft] = useState(appName);
+  const [savingAppName, setSavingAppName] = useState(false);
+  const savingAppNameRef = useRef(false);
+  const [appNameFeedback, setAppNameFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setAppNameDraft(appName);
+  }, [appName]);
+
+  // Self Profile form state
+  const [profileName, setProfileName] = useState(currentUser?.full_name || '');
+  const [profilePhone, setProfilePhone] = useState(currentUser?.phone || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const savingProfileRef = useRef(false);
+  const [profileFeedback, setProfileFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  useEffect(() => {
+    setProfileName(currentUser?.full_name || '');
+    setProfilePhone(currentUser?.phone || '');
+  }, [currentUser?.full_name, currentUser?.phone]);
+
+  // Self Password Change form state
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showNewPw, setShowNewPw] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const savingPasswordRef = useRef(false);
+  const [passwordFeedback, setPasswordFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
   const [copiedSQL, setCopiedSQL] = useState(false);
   const [showSQL, setShowSQL] = useState(true);
-  const [sqlTab, setSqlTab] = useState<'001' | '002' | '003' | '004'>(
-    supabaseSchemaReady && !assetsSchemaReady
-      ? '002'
-      : supabaseSchemaReady && !masterDataSchemaReady
-      ? '004'
-      : '004'
-  );
+  const [sqlTab, setSqlTab] = useState<'001' | '002' | '003' | '004' | '005'>('005');
   const restoreRef = useRef<HTMLInputElement>(null);
 
+  const handleSaveAppName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!canEditSettings || savingAppNameRef.current) return;
+    setAppNameFeedback(null);
+    savingAppNameRef.current = true;
+    setSavingAppName(true);
+    try {
+      const res = await updateAppName(appNameDraft);
+      setAppNameFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+    } finally {
+      savingAppNameRef.current = false;
+      setSavingAppName(false);
+    }
+  };
+
+  const handleResetAppName = async () => {
+    if (!canEditSettings || savingAppNameRef.current) return;
+    setAppNameFeedback(null);
+    setAppNameDraft(DEFAULT_APP_NAME);
+    savingAppNameRef.current = true;
+    setSavingAppName(true);
+    try {
+      const res = await updateAppName(DEFAULT_APP_NAME);
+      setAppNameFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+    } finally {
+      savingAppNameRef.current = false;
+      setSavingAppName(false);
+    }
+  };
+
+  const handleSaveSelfProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingProfileRef.current) return;
+    setProfileFeedback(null);
+    savingProfileRef.current = true;
+    setSavingProfile(true);
+    try {
+      const res = await updateSelfProfile({ full_name: profileName, phone: profilePhone });
+      setProfileFeedback({ type: res.ok ? 'ok' : 'err', text: res.message });
+    } finally {
+      savingProfileRef.current = false;
+      setSavingProfile(false);
+    }
+  };
+
+  const handleSaveSelfPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingPasswordRef.current) return;
+    setPasswordFeedback(null);
+    if (newPassword.length < 6) {
+      setPasswordFeedback({ type: 'err', text: 'Kata sandi baru minimal 6 karakter.' });
+      return;
+    }
+    if (newPassword === '123456') {
+      setPasswordFeedback({
+        type: 'err',
+        text: 'Demi keamanan, pilih kata sandi baru yang berbeda dari kata sandi default.',
+      });
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      setPasswordFeedback({ type: 'err', text: 'Konfirmasi kata sandi tidak cocok.' });
+      return;
+    }
+    savingPasswordRef.current = true;
+    setSavingPassword(true);
+    try {
+      const res = await completePasswordRecovery(newPassword);
+      if (res.ok) {
+        setNewPassword('');
+        setConfirmPassword('');
+        setPasswordFeedback({
+          type: 'ok',
+          text: 'Kata sandi baru berhasil disimpan dan status wajib ganti sandi dinonaktifkan.',
+        });
+      } else {
+        setPasswordFeedback({ type: 'err', text: res.message });
+      }
+    } finally {
+      savingPasswordRef.current = false;
+      setSavingPassword(false);
+    }
+  };
+
   const activeSqlText =
-    sqlTab === '004'
+    sqlTab === '005'
+      ? SUPABASE_USERNAME_AUTH_SQL_MIGRATION
+      : sqlTab === '004'
       ? SUPABASE_MASTER_DATA_SQL_MIGRATION
       : sqlTab === '003'
       ? SUPABASE_REALTIME_HARDENING_SQL_MIGRATION
@@ -70,7 +197,9 @@ export const SettingsView: React.FC = () => {
       ? SUPABASE_ASSETS_SQL_MIGRATION
       : SUPABASE_SQL_MIGRATION;
   const activeSqlFilename =
-    sqlTab === '004'
+    sqlTab === '005'
+      ? '005_username_auth_and_password_reset.sql'
+      : sqlTab === '004'
       ? '004_master_data_categories_divisions.sql'
       : sqlTab === '003'
       ? '003_realtime_and_hardening.sql'
@@ -113,6 +242,254 @@ export const SettingsView: React.FC = () => {
 
   return (
     <div className="space-y-5 max-w-4xl">
+      {/* Pengaturan Aplikasi (Nama Aplikasi) */}
+      <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+        <div className="flex items-start gap-2.5">
+          <Type className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+              Pengaturan Aplikasi
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Ubah nama aplikasi yang tampil di halaman Login, Header, dan judul tab browser.
+            </p>
+          </div>
+        </div>
+
+        <form onSubmit={handleSaveAppName} className="space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <div className="flex-1 min-w-0">
+              <label
+                htmlFor="settings-app-name"
+                className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+              >
+                Nama Aplikasi
+              </label>
+              <input
+                id="settings-app-name"
+                type="text"
+                maxLength={48}
+                disabled={!canEditSettings || savingAppName}
+                value={appNameDraft}
+                onChange={(e) => setAppNameDraft(e.target.value)}
+                placeholder="contoh: IT Ops Log"
+                required
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400 disabled:opacity-60"
+              />
+            </div>
+            {canEditSettings && (
+              <div className="flex items-end gap-2 shrink-0">
+                <button
+                  type="submit"
+                  disabled={savingAppName}
+                  className="min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
+                >
+                  {savingAppName && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{savingAppName ? 'Memproses...' : 'Simpan Nama'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={savingAppName || appName === DEFAULT_APP_NAME}
+                  onClick={() => void handleResetAppName()}
+                  className="min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap cursor-pointer"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
+          </div>
+          {!canEditSettings && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+              Hanya Admin IT yang dapat mengubah nama aplikasi.
+            </p>
+          )}
+          {appNameFeedback && (
+            <div
+              role={appNameFeedback.type === 'err' ? 'alert' : 'status'}
+              className={`rounded-lg border px-3 py-2 text-xs ${
+                appNameFeedback.type === 'err'
+                  ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
+                  : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+              }`}
+            >
+              {appNameFeedback.text}
+            </div>
+          )}
+        </form>
+      </section>
+
+      {/* Edit Profil Diri & Ganti Kata Sandi Mandiri */}
+      {currentUser && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          {/* Edit Profil Diri */}
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex items-start gap-2.5">
+              <UserRound className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Edit Profil Diri
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  {currentUser.username || currentUser.email}
+                  {currentUser.division ? ` · ${currentUser.division}` : ''}
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveSelfProfile} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="settings-profile-name"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Nama Lengkap *
+                </label>
+                <input
+                  id="settings-profile-name"
+                  type="text"
+                  required
+                  minLength={2}
+                  disabled={savingProfile}
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="settings-profile-phone"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  No. HP / WhatsApp
+                </label>
+                <input
+                  id="settings-profile-phone"
+                  type="tel"
+                  disabled={savingProfile}
+                  value={profilePhone}
+                  onChange={(e) => setProfilePhone(e.target.value)}
+                  placeholder="contoh: 081234567890"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 tabular-nums disabled:opacity-60"
+                />
+              </div>
+              {profileFeedback && (
+                <div
+                  role={profileFeedback.type === 'err' ? 'alert' : 'status'}
+                  className={`rounded-lg border px-3 py-2 text-xs ${
+                    profileFeedback.type === 'err'
+                      ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
+                      : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                  }`}
+                >
+                  {profileFeedback.text}
+                </div>
+              )}
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
+                >
+                  {savingProfile && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{savingProfile ? 'Memproses...' : 'Simpan Profil'}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+
+          {/* Ganti Kata Sandi Mandiri */}
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
+            <div className="flex items-start gap-2.5">
+              <KeyRound className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                  Ganti Kata Sandi Mandiri
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Perbarui kata sandi akun Anda dan nonaktifkan penanda wajib ganti sandi.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleSaveSelfPassword} className="space-y-3">
+              <div>
+                <label
+                  htmlFor="settings-new-password"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Kata Sandi Baru *
+                </label>
+                <div className="relative">
+                  <input
+                    id="settings-new-password"
+                    type={showNewPw ? 'text' : 'password'}
+                    required
+                    minLength={6}
+                    autoComplete="new-password"
+                    disabled={savingPassword}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Minimal 6 karakter"
+                    className="w-full min-h-[42px] pl-3.5 pr-10 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                  />
+                  <button
+                    type="button"
+                    disabled={savingPassword}
+                    onClick={() => setShowNewPw((v) => !v)}
+                    aria-label={showNewPw ? 'Sembunyikan kata sandi' : 'Lihat kata sandi'}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 disabled:opacity-40 cursor-pointer"
+                  >
+                    {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+              <div>
+                <label
+                  htmlFor="settings-confirm-password"
+                  className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1"
+                >
+                  Ulangi Kata Sandi Baru *
+                </label>
+                <input
+                  id="settings-confirm-password"
+                  type={showNewPw ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  autoComplete="new-password"
+                  disabled={savingPassword}
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  placeholder="Ketik ulang kata sandi baru"
+                  className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                />
+              </div>
+              {passwordFeedback && (
+                <div
+                  role={passwordFeedback.type === 'err' ? 'alert' : 'status'}
+                  className={`rounded-lg border px-3 py-2 text-xs ${
+                    passwordFeedback.type === 'err'
+                      ? 'border-red-300 dark:border-red-800 bg-red-50 dark:bg-red-950/40 text-red-800 dark:text-red-200'
+                      : 'border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-200'
+                  }`}
+                >
+                  {passwordFeedback.text}
+                </div>
+              )}
+              <div className="flex justify-end pt-1">
+                <button
+                  type="submit"
+                  disabled={savingPassword}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer"
+                >
+                  {savingPassword && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                  <span>{savingPassword ? 'Memproses...' : 'Perbarui Kata Sandi'}</span>
+                </button>
+              </div>
+            </form>
+          </section>
+        </div>
+      )}
+
       {/* Connection Status Card */}
       <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -236,6 +613,39 @@ export const SettingsView: React.FC = () => {
               </select>
             </div>
           )}
+        </div>
+
+        {/* Visual Effects & Performance Toggle */}
+        <div className="pt-3 border-t border-slate-100 dark:border-slate-800">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <Zap className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
+                  Mode Hemat Animasi / Kurangi Gerakan
+                </div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug">
+                  Matikan transisi &amp; animasi tambahan agar tetap ringan dan nyaman di HP lama.
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reducedMotion}
+              onClick={toggleReducedMotion}
+              aria-label="Aktifkan atau matikan mode hemat animasi"
+              className={`relative inline-flex h-6 w-11 shrink-0 rounded-full border-2 border-transparent transition-colors cursor-pointer ${
+                reducedMotion ? 'bg-blue-600' : 'bg-slate-300 dark:bg-slate-700'
+              }`}
+            >
+              <span
+                className={`pointer-events-none inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                  reducedMotion ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
         </div>
 
         <div className="pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
@@ -364,6 +774,17 @@ export const SettingsView: React.FC = () => {
           >
             Migrasi 004 · Master Data
             {!masterDataSchemaReady && supabaseSchemaReady ? ' (Baru)' : ''}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSqlTab('005')}
+            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+              sqlTab === '005'
+                ? 'bg-blue-600 text-white'
+                : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+            }`}
+          >
+            Migrasi 005 · Username Auth (Baru)
           </button>
         </div>
 

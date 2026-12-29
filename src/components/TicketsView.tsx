@@ -6,6 +6,7 @@ import {
   Plus,
   RotateCcw,
   Search,
+  SlidersHorizontal,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { formatDateTimeID } from '../lib/exportUtils';
@@ -16,6 +17,7 @@ import {
   type TicketPriority,
   type TicketStatus,
 } from '../types';
+import { BottomSheet, TicketsSkeleton } from './MotionPrimitives';
 
 type DateRangeFilter = 'today' | '7d' | 'month' | 'all';
 
@@ -67,7 +69,8 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   onSelectTicket,
   onOpenQuickLog,
 }) => {
-  const { tickets, profiles, ticketCategoryOptions, can, advanceTicketStatus } = useApp();
+  const { tickets, profiles, ticketCategoryOptions, loadingData, can, advanceTicketStatus } =
+    useApp();
 
   const mergedCategories = useMemo(() => {
     const set = new Set<string>(ticketCategoryOptions);
@@ -83,6 +86,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [picFilter, setPicFilter] = useState('ALL');
+  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
 
   const canEdit = can('tickets', 'edit');
   const canCreate = can('quick_log', 'create');
@@ -182,8 +186,32 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
         </div>
       </div>
 
-      {/* Facet Dropdowns */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+      {/* Mobile Quick Filter Button */}
+      <div className="flex lg:hidden items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setFilterSheetOpen(true)}
+          className="min-h-[40px] inline-flex items-center gap-2 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+        >
+          <SlidersHorizontal className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+          <span>Filter Cepat</span>
+          {hasActiveFilter && (
+            <span className="w-2 h-2 rounded-full bg-blue-600" aria-hidden="true" />
+          )}
+        </button>
+        {hasActiveFilter && (
+          <button
+            type="button"
+            onClick={resetFilters}
+            className="text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline cursor-pointer"
+          >
+            Reset
+          </button>
+        )}
+      </div>
+
+      {/* Desktop Facet Dropdowns */}
+      <div className="hidden lg:grid grid-cols-4 gap-2.5">
         <select
           aria-label="Filter status"
           value={statusFilter}
@@ -258,8 +286,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
         )}
       </div>
 
-      {/* Empty State */}
-      {filtered.length === 0 ? (
+      {/* Skeleton / Empty State */}
+      {loadingData && tickets.length === 0 ? (
+        <TicketsSkeleton />
+      ) : filtered.length === 0 ? (
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
           <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
             Tidak ada tiket yang cocok dengan filter saat ini.
@@ -305,7 +335,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       <tr
                         key={t.id}
                         onClick={() => onSelectTicket(t.id)}
-                        className="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors cursor-pointer"
+                        className="itops-interactive-row hover:bg-slate-50 dark:hover:bg-slate-800/50 cursor-pointer"
                       >
                         <td className="py-3 px-4 font-mono text-xs font-medium text-slate-700 dark:text-slate-300 whitespace-nowrap align-top">
                           <div>{t.ticket_code}</div>
@@ -444,6 +474,96 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           </div>
         </>
       )}
+
+      {/* Mobile Bottom Sheet Quick Filter */}
+      <BottomSheet
+        open={filterSheetOpen}
+        title="Filter Cepat Tiket"
+        subtitle="Pilih status, kategori, sumber laporan, atau PIC."
+        onClose={() => setFilterSheetOpen(false)}
+      >
+        <div className="space-y-3.5">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Status
+            </label>
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+            >
+              <option value="ALL">Semua Status</option>
+              {TICKET_STATUSES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Kategori
+            </label>
+            <select
+              value={categoryFilter}
+              onChange={(e) => setCategoryFilter(e.target.value)}
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+            >
+              <option value="ALL">Semua Kategori</option>
+              {mergedCategories.map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Sumber Laporan
+            </label>
+            <select
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+            >
+              <option value="ALL">Semua Sumber</option>
+              {TICKET_SOURCES.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              PIC Teknisi
+            </label>
+            <select
+              value={picFilter}
+              onChange={(e) => setPicFilter(e.target.value)}
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+            >
+              <option value="ALL">Semua PIC</option>
+              {profiles.map((p) => (
+                <option key={p.id} value={p.id}>{p.full_name}</option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => {
+                resetFilters();
+                setFilterSheetOpen(false);
+              }}
+              className="flex-1 min-h-[42px] rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold cursor-pointer"
+            >
+              Reset Filter
+            </button>
+            <button
+              type="button"
+              onClick={() => setFilterSheetOpen(false)}
+              className="flex-1 min-h-[42px] rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              Terapkan ({filtered.length})
+            </button>
+          </div>
+        </div>
+      </BottomSheet>
     </div>
   );
 };

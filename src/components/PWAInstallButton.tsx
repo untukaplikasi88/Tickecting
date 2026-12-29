@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
 
@@ -19,6 +19,15 @@ export const PWAInstallButton: React.FC<Props> = ({
 }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showGuide, setShowGuide] = useState(false);
+
+  useEffect(() => {
+    if (!showGuide) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowGuide(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [showGuide]);
 
   if (isInstalled) return null;
   if (!alwaysShow && !isInstallable && !isIOS) return null;
@@ -56,11 +65,9 @@ export const PWAInstallButton: React.FC<Props> = ({
           aria-modal="true"
           aria-label="Panduan instalasi aplikasi"
           className="fixed inset-0 z-[70] flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-sm"
-          onClick={() => setShowGuide(false)}
         >
           <div
-            className="w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-slate-900 dark:text-slate-100"
-            onClick={(e) => e.stopPropagation()}
+            className="itops-modal-enter w-full max-w-sm rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 text-slate-900 dark:text-slate-100"
           >
             <div className="flex items-start justify-between gap-4">
               <h3 className="text-base font-bold">

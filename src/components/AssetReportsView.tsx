@@ -22,6 +22,7 @@ import {
   getAssetQRValue,
 } from './AssetQRLabelModal';
 import { LightboxModal, type LightboxItem } from './LightboxModal';
+import { ReportsSkeleton } from './MotionPrimitives';
 
 type DateFilterMode = 'all' | 'purchase_date' | 'created_at' | 'repair_period';
 
@@ -35,6 +36,7 @@ export const AssetReportsView: React.FC<AssetReportsViewProps> = () => {
     tickets,
     assetCategoryOptions,
     divisionOptions,
+    loadingData,
     can,
     pushToast,
   } = useApp();
@@ -200,6 +202,10 @@ export const AssetReportsView: React.FC<AssetReportsViewProps> = () => {
     created_at: 'Tanggal Input',
     repair_period: 'Periode Riwayat Perbaikan',
   };
+
+  if (loadingData && assets.length === 0) {
+    return <ReportsSkeleton />;
+  }
 
   return (
     <div className="space-y-5">

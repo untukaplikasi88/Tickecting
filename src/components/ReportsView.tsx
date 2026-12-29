@@ -26,6 +26,7 @@ import {
   type TicketAttachment,
 } from '../types';
 import { LightboxModal } from './LightboxModal';
+import { ReportsSkeleton } from './MotionPrimitives';
 
 interface ReportsViewProps {
   onSelectTicket: (ticketId: string) => void;
@@ -143,6 +144,7 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onSelectTicket }) => {
     assets,
     ticketCategoryOptions,
     divisionOptions,
+    loadingData,
     can,
     pushToast,
   } = useApp();
@@ -344,6 +346,10 @@ export const ReportsView: React.FC<ReportsViewProps> = ({ onSelectTicket }) => {
     setLightboxItems(items);
     setLightboxIdx(idx);
   };
+
+  if (loadingData && tickets.length === 0) {
+    return <ReportsSkeleton />;
+  }
 
   return (
     <div className="space-y-5">

@@ -71,7 +71,6 @@ export const LightboxModal: React.FC<LightboxModalProps> = ({
       aria-modal="true"
       aria-label={`Pratinjau ${item.file_name}`}
       className="fixed inset-0 z-[90] bg-slate-950/94 backdrop-blur-sm flex flex-col"
-      onClick={onClose}
     >
       {/* Header */}
       <div
