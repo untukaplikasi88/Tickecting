@@ -471,7 +471,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
 
   return (
     <PullToRefresh>
-      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-16">
+      <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-[calc(env(safe-area-inset-bottom)+7.5rem)] lg:pb-28">
         {/* 1. Deep Slate Super-App Hero Header (#0f172a -> #1e293b) with subtle Emerald/Cyan glow */}
         <header className="relative overflow-hidden bg-gradient-to-br from-[#0f172a] via-[#152238] to-[#1e293b] text-white pt-safe border-b border-emerald-500/20">
           {/* GPU-only Ambient Orbs */}

@@ -94,7 +94,7 @@ export const MobileBottomNav: React.FC<{
   return (
     <nav
       aria-label="Navigasi bawah mobile"
-      className="itops-mobile-nav lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-safe shadow-[0_-6px_24px_rgba(15,23,42,0.08)] print:hidden"
+      className="itops-mobile-nav lg:hidden fixed left-3 right-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl px-2 py-1 print:hidden"
     >
       <div className="grid grid-cols-5 items-end max-w-lg mx-auto px-1">
         {renderSlotButton('home', 'Home', Home, 'home', activeTab === 'home')}
@@ -223,7 +223,7 @@ export const FloatingActionButton: React.FC<{
           onClick={handlePrimaryClick}
           aria-label="Aksi cepat IT Ops Log"
           title="Catat Cepat / Scan Aset"
-          className="itops-fab itops-magnetic hidden lg:inline-flex fixed right-6 bottom-6 z-40 h-14 px-5 rounded-full bg-gradient-to-r from-[#0f172a] via-[#134e4a] to-emerald-600 hover:brightness-110 hover:-translate-y-0.5 active:scale-95 text-white shadow-lg shadow-emerald-950/30 border border-emerald-400/25 items-center gap-2 font-semibold text-sm transition-all cursor-pointer print:hidden"
+          className="itops-fab itops-magnetic hidden lg:inline-flex fixed left-6 bottom-6 z-40 h-14 px-5 rounded-full bg-gradient-to-r from-[#0f172a] via-[#134e4a] to-emerald-600 hover:brightness-110 hover:-translate-y-0.5 active:scale-95 text-white shadow-lg shadow-emerald-950/30 border border-emerald-400/25 items-center gap-2 font-semibold text-sm transition-all cursor-pointer print:hidden"
         >
           <Plus className="w-5 h-5 shrink-0" />
           <span>Log / QR</span>
