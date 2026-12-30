@@ -36,7 +36,7 @@ export const MobileBottomNav: React.FC<{
   const assetTarget: NavTab | null = canAssets ? 'assets' : canScan ? 'scan_asset' : null;
   const canCenterAction = canQuickLog || canScan;
 
-  const handleCenterAction = () => {
+  const handleLogQrAction = () => {
     if (canQuickLog && canScan) {
       window.dispatchEvent(new CustomEvent(OPEN_SHEET_EVENT));
     } else if (canQuickLog && onOpenQuickLog) {
@@ -57,7 +57,7 @@ export const MobileBottomNav: React.FC<{
     badge?: number
   ) => {
     if (!targetTab) {
-      return <div key={key} className="min-h-[56px]" aria-hidden="true" />;
+      return <div key={key} className="min-h-[52px]" aria-hidden="true" />;
     }
     const Icon = icon;
     return (
@@ -66,14 +66,14 @@ export const MobileBottomNav: React.FC<{
         type="button"
         onClick={() => setActiveTab(targetTab)}
         aria-current={isActive ? 'page' : undefined}
-        className={`relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+        className={`relative min-h-[52px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
           isActive
             ? 'text-emerald-700 dark:text-emerald-400'
             : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
         }`}
       >
         <div
-          className={`relative px-2.5 py-1 rounded-xl transition-colors ${
+          className={`relative px-2 py-1 rounded-xl transition-colors ${
             isActive ? 'bg-emerald-500/12 dark:bg-emerald-400/15' : ''
           }`}
         >
@@ -94,9 +94,9 @@ export const MobileBottomNav: React.FC<{
   return (
     <nav
       aria-label="Navigasi bawah mobile"
-      className="itops-mobile-nav lg:hidden fixed left-3 right-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl px-2 py-1 print:hidden"
+      className="itops-mobile-nav lg:hidden fixed left-4 right-16 sm:right-24 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl px-2 py-1.5 print:hidden"
     >
-      <div className="grid grid-cols-5 items-end max-w-lg mx-auto px-1">
+      <div className="grid grid-cols-4 items-center max-w-md mx-auto">
         {renderSlotButton('home', 'Home', Home, 'home', activeTab === 'home')}
 
         {renderSlotButton(
@@ -108,27 +108,17 @@ export const MobileBottomNav: React.FC<{
           openCount
         )}
 
-        {/* Prominent Center Integrated FAB */}
-        <div className="flex flex-col items-center justify-end pb-1.5">
-          {canCenterAction ? (
-            <>
-              <button
-                type="button"
-                onClick={handleCenterAction}
-                aria-label="Aksi cepat IT Ops Log"
-                title="Catat Cepat / Scan QR"
-                className="itops-fab -mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-[#0f172a] via-[#134e4a] to-emerald-600 hover:brightness-110 active:scale-95 text-white border-4 border-slate-100 dark:border-slate-950 shadow-lg shadow-emerald-950/30 flex items-center justify-center transition-all cursor-pointer"
-              >
-                <Plus className="w-6 h-6 stroke-[2.5]" />
-              </button>
-              <span className="mt-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-300 leading-none whitespace-nowrap">
-                {canQuickLog && canScan ? 'Log / QR' : canQuickLog ? 'Catat' : 'Scan QR'}
-              </span>
-            </>
-          ) : (
-            <div className="min-h-[56px]" aria-hidden="true" />
-          )}
-        </div>
+        <button
+          type="button"
+          onClick={handleLogQrAction}
+          aria-label="Catat Log atau Scan QR Aset"
+          className="min-h-[52px] flex flex-col items-center justify-center gap-0.5 text-slate-700 dark:text-slate-200 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors cursor-pointer"
+        >
+          <div className="px-2 py-1 rounded-xl bg-emerald-500/15 dark:bg-emerald-400/25 text-emerald-700 dark:text-emerald-300">
+            <Camera className="w-5 h-5" />
+          </div>
+          <span className="text-[10px] font-semibold leading-none">Log/QR</span>
+        </button>
 
         {renderSlotButton(
           'assets',
@@ -136,14 +126,6 @@ export const MobileBottomNav: React.FC<{
           canAssets ? Package : QrCode,
           assetTarget,
           activeTab === 'assets' || activeTab === 'scan_asset' || activeTab === 'asset_reports'
-        )}
-
-        {renderSlotButton(
-          'settings',
-          'Setting',
-          Settings,
-          can('settings', 'view') || Boolean(currentUser) ? 'settings' : null,
-          activeTab === 'settings'
         )}
       </div>
     </nav>
