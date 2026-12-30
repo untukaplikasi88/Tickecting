@@ -282,11 +282,11 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
     },
     {
       key: 'settings',
-      label: 'Pengaturan',
-      sublabel: 'SQL & backup',
+      label: effectiveRole?.slug === 'admin_it' ? 'Pengaturan' : 'Profil & Tema',
+      sublabel: effectiveRole?.slug === 'admin_it' ? 'SQL, audit & backup' : 'Akun & tampilan',
       icon: Settings,
       iconBg: 'bg-slate-700 dark:bg-slate-600 text-white',
-      visible: can('settings', 'view'),
+      visible: can('settings', 'view') || Boolean(currentUser),
       onClick: () => setActiveTab('settings'),
     },
   ].filter((item) => item.visible);

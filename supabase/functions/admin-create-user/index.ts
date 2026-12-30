@@ -34,9 +34,16 @@ const ALLOWED_ORIGINS = Array.from(
   ])
 );
 
+const PREVIEW_ORIGIN_RE = /^https:\/\/ais-(dev|pre)-[a-z0-9-]+\.asia-southeast1\.run\.app$/;
+
+function isAllowedOrigin(origin: string): boolean {
+  if (!origin) return false;
+  return ALLOWED_ORIGINS.includes(origin) || PREVIEW_ORIGIN_RE.test(origin);
+}
+
 function corsHeaders(req: Request): HeadersInit {
   const origin = req.headers.get('Origin') || '';
-  const allowOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0] || '';
+  const allowOrigin = isAllowedOrigin(origin) ? origin : ALLOWED_ORIGINS[0] || '';
   return {
     ...(allowOrigin ? { 'Access-Control-Allow-Origin': allowOrigin, Vary: 'Origin' } : {}),
     'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',

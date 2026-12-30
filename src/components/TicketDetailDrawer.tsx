@@ -402,7 +402,7 @@ export const TicketDetailDrawer: React.FC<TicketDetailDrawerProps> = ({
                   />
                 </div>
 
-                <div className="flex justify-end">
+                <div className="flex flex-wrap justify-start gap-2.5">
                   <button
                     type="button"
                     disabled={saving}
@@ -462,7 +462,7 @@ export const TicketDetailDrawer: React.FC<TicketDetailDrawerProps> = ({
                   onError={(m) => pushToast('error', m)}
                 />
                 {newDrafts.length > 0 && (
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-start gap-2.5">
                     <button
                       type="button"
                       disabled={uploadingPhotos}

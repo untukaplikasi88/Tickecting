@@ -910,7 +910,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               </div>
             </form>
 
-            <div className="flex items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 pb-safe">
+            <div className="flex flex-wrap items-center justify-start gap-2.5 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/80 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
               <button
                 type="button"
                 disabled={saving}

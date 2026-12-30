@@ -119,6 +119,16 @@ export interface SaveAssetInput {
   photo_file_name?: string;
 }
 
+export interface AdminAuditLogEntry {
+  id: string;
+  timestamp: string;
+  actor_name: string;
+  actor_username: string;
+  action: string;
+  target: string;
+  detail: string;
+}
+
 export interface AppContextValue {
   // Connection & Auth
   connectionMode: ConnectionMode;
@@ -238,6 +248,8 @@ export interface AppContextValue {
   ) => Promise<void>;
 
   // Backup & Notifications
+  adminAuditLogs: AdminAuditLogEntry[];
+  clearAdminAuditLogs: () => void;
   buildBackupPayload: () => BackupPayload;
   importBackupPayload: (payload: BackupPayload) => Promise<void>;
   toasts: ToastMessage[];
@@ -251,6 +263,7 @@ const AppContext = createContext<AppContextValue | null>(null);
 const THEME_KEY = 'it-ops-log-theme';
 const REDUCED_MOTION_KEY = 'it-ops-log-reduced-motion';
 const APP_NAME_KEY = 'it-ops-log-app-name';
+const ADMIN_AUDIT_KEY = 'it-ops-log-admin-audit';
 export const DEFAULT_APP_NAME = 'IT Ops Log';
 
 function genId(prefix: string): string {
@@ -314,6 +327,49 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return DEFAULT_APP_NAME;
     }
   });
+  const [adminAuditLogs, setAdminAuditLogs] = useState<AdminAuditLogEntry[]>(() => {
+    try {
+      const raw = localStorage.getItem(ADMIN_AUDIT_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as AdminAuditLogEntry[]).slice(0, 200) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const recordAdminAudit = useCallback(
+    (action: string, target: string, detail = '') => {
+      const entry: AdminAuditLogEntry = {
+        id: genId('audit'),
+        timestamp: new Date().toISOString(),
+        actor_name: currentUser?.full_name || 'Sistem',
+        actor_username: currentUser ? deriveUsernameFromProfile(currentUser) : 'system',
+        action,
+        target,
+        detail,
+      };
+      setAdminAuditLogs((prev) => {
+        const next = [entry, ...prev].slice(0, 200);
+        try {
+          localStorage.setItem(ADMIN_AUDIT_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
+        }
+        return next;
+      });
+    },
+    [currentUser]
+  );
+
+  const clearAdminAuditLogs = useCallback(() => {
+    setAdminAuditLogs([]);
+    try {
+      localStorage.removeItem(ADMIN_AUDIT_KEY);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -1326,9 +1382,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await deleteLocalItem('ticket_attachments', a.id);
           }
         }
+        const deletedTicket = tickets.find((t) => t.id === id);
         setTickets((prev) => prev.filter((t) => t.id !== id));
         setHistory((prev) => prev.filter((h) => h.ticket_id !== id));
         setAttachments((prev) => prev.filter((a) => a.ticket_id !== id));
+        recordAdminAudit(
+          'Hapus Tiket',
+          deletedTicket?.ticket_code || id,
+          deletedTicket
+            ? `${deletedTicket.title} (${storageWarnings.length > 0 ? 'file Storage ada peringatan' : 'berserta lampiran'})`
+            : ''
+        );
         if (storageWarnings.length > 0) {
           pushToast(
             'error',
@@ -1343,7 +1407,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [attachments, connectionMode, history, pushToast]
+    [attachments, connectionMode, history, pushToast, recordAdminAudit, tickets]
   );
 
   const addAttachmentsToTicket = useCallback(
@@ -1571,6 +1635,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await loadSupabaseData(currentUser.id);
           }
 
+          recordAdminAudit(
+            'Buat User Baru',
+            `@${cleanUsername}`,
+            `${cleanName} · ${cleanDivision || '-'} · Role: ${role?.name || '-'}`
+          );
           pushToast('success', `Akun "${cleanUsername}" berhasil dibuat.`);
           return {
             ok: true,
@@ -1593,7 +1662,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         must_change_password: false,
       });
     },
-    [connectionMode, currentUser?.id, loadSupabaseData, profiles, pushToast, roles, saveUserProfile]
+    [connectionMode, currentUser?.id, loadSupabaseData, profiles, pushToast, recordAdminAudit, roles, saveUserProfile]
   );
 
   const toggleUserActive = useCallback(
@@ -1612,14 +1681,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('error', res.message);
         return res;
       }
+      const uname = deriveUsernameFromProfile(user);
+      recordAdminAudit(
+        nextActive ? 'Aktifkan User' : 'Nonaktifkan User',
+        `@${uname}`,
+        user.full_name
+      );
       return {
         ok: true,
         message: nextActive
-          ? `Akun "@${deriveUsernameFromProfile(user)}" berhasil diaktifkan kembali.`
-          : `Akun "@${deriveUsernameFromProfile(user)}" berhasil dinonaktifkan.`,
+          ? `Akun "@${uname}" berhasil diaktifkan kembali.`
+          : `Akun "@${uname}" berhasil dinonaktifkan.`,
       };
     },
-    [currentUser?.id, pushToast, saveUserProfile]
+    [currentUser?.id, pushToast, recordAdminAudit, saveUserProfile]
   );
 
   const deleteUserProfile = useCallback(
@@ -1642,6 +1717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await deleteLocalItem('profiles', user.id);
         }
         setProfiles((prev) => prev.filter((p) => p.id !== user.id));
+        recordAdminAudit('Hapus Profil User', `@${uname}`, user.full_name);
         const msg = `Profil akun "@${uname}" telah dihapus dari daftar user.`;
         pushToast('success', msg);
         return { ok: true, message: msg };
@@ -1651,7 +1727,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, message: msg };
       }
     },
-    [connectionMode, currentUser?.id, pushToast]
+    [connectionMode, currentUser?.id, pushToast, recordAdminAudit]
   );
 
   const resetUserPasswordToDefault = useCallback(
@@ -1717,6 +1793,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setPasswordChangeForced(true);
         }
 
+        recordAdminAudit('Reset Password', `@${uname}`, 'Reset ke default 123456 (wajib ganti sandi)');
         pushToast('success', `Kata sandi akun "${uname}" berhasil direset ke default.`);
         return {
           ok: true,
@@ -1729,7 +1806,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, message: msg };
       }
     },
-    [connectionMode, currentUser?.id, pushToast]
+    [connectionMode, currentUser?.id, pushToast, recordAdminAudit]
   );
 
   const completePasswordRecovery = useCallback(
@@ -1821,11 +1898,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return { ok: true, message: msg };
         }
       }
+      recordAdminAudit('Ubah Nama Aplikasi', trimmed, `Sebelumnya: ${appName}`);
       const okMsg = `Nama aplikasi berhasil diubah menjadi "${trimmed}".`;
       pushToast('success', okMsg);
       return { ok: true, message: okMsg };
     },
-    [connectionMode, currentUser?.id, pushToast]
+    [appName, connectionMode, currentUser?.id, pushToast, recordAdminAudit]
   );
 
   const updateSelfProfile = useCallback(
@@ -2352,6 +2430,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setAssets((prev) => prev.filter((a) => a.id !== id));
         setAssetHistory((prev) => prev.filter((h) => h.asset_id !== id));
+        recordAdminAudit(
+          'Hapus Aset',
+          target?.asset_code || id,
+          target ? `${target.name} (${target.division_location || '-'})` : ''
+        );
         if (storageErrMsg) {
           pushToast(
             'error',
@@ -2366,7 +2449,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [assetHistory, assets, assetsSchemaReady, connectionMode, pushToast]
+    [assetHistory, assets, assetsSchemaReady, connectionMode, pushToast, recordAdminAudit]
   );
 
   const findAssetByCode = useCallback(
@@ -2814,6 +2897,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     toggleDivisionActive,
     deleteDivision,
     updateRolePermission,
+    adminAuditLogs,
+    clearAdminAuditLogs,
     buildBackupPayload,
     importBackupPayload,
     toasts,

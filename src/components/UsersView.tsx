@@ -689,8 +689,8 @@ export const UsersView: React.FC = () => {
           aria-label={editing ? 'Edit Profil User' : 'Tambah Akun Baru'}
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs"
         >
-          <div className="itops-modal-enter w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xl">
-            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800">
+          <div className="itops-modal-enter w-full max-w-md max-h-[90vh] flex flex-col rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-2xl">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 shrink-0">
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
                 {editing ? 'Edit Profil User' : 'Tambah Akun Baru'}
               </h3>
@@ -705,7 +705,7 @@ export const UsersView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="p-5 space-y-3.5">
+            <form onSubmit={handleSubmit} className="overflow-y-auto p-5 pb-20 sm:pb-6 space-y-3.5">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Nama Lengkap *
@@ -887,7 +887,7 @@ export const UsersView: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-start gap-2.5 pt-2">
                 <button
                   type="button"
                   disabled={isSubmitting}
@@ -985,7 +985,7 @@ export const UsersView: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex flex-wrap justify-start gap-2.5 pt-1">
                 <button
                   type="button"
                   disabled={sendingReset}
@@ -1115,7 +1115,7 @@ export const UsersView: React.FC = () => {
                 </div>
               )}
 
-              <div className="flex justify-end gap-2 pt-1">
+              <div className="flex flex-wrap justify-start gap-2.5 pt-1">
                 <button
                   type="button"
                   disabled={actionSubmitting}

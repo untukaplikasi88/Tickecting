@@ -174,8 +174,7 @@ const WorkspaceContent: React.FC = () => {
             (can('users', 'view') ? <UsersView /> : renderUnauthorized('Manajemen User'))}
           {activeTab === 'roles' &&
             (can('roles', 'view') ? <RolesView /> : renderUnauthorized('Hak Akses / Role'))}
-          {activeTab === 'settings' &&
-            (can('settings', 'view') ? <SettingsView /> : renderUnauthorized('Pengaturan & SQL'))}
+          {activeTab === 'settings' && <SettingsView />}
         </AppShell>
       )}
 

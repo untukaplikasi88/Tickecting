@@ -292,7 +292,10 @@ html[data-reduced-motion="true"] *::after {
   .itops-fab,
   .itops-back-to-top,
   .itops-ptr,
-  .itops-ambient-orb {
+  .itops-ambient-orb,
+  [class*="netlify"],
+  [id*="netlify"],
+  iframe[title*="netlify" i] {
     display: none !important;
   }
 

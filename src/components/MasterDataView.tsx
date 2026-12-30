@@ -580,7 +580,7 @@ export const MasterDataView: React.FC = () => {
                 />
                 <span>Kategori aktif (tampil di dropdown form)</span>
               </label>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-start gap-2.5 pt-2">
                 <button
                   type="button"
                   disabled={savingCat}
@@ -687,7 +687,7 @@ export const MasterDataView: React.FC = () => {
                   />
                 </div>
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-start gap-2.5 pt-2">
                 <button
                   type="button"
                   disabled={savingDiv}

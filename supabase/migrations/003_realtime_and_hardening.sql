@@ -16,7 +16,7 @@ revoke all on table
   public.asset_history
 from anon;
 
-grant usage on schema public to authenticated;
+grant usage on schema public to authenticated, service_role;
 grant select, insert, update, delete on table
   public.roles,
   public.role_permissions,
@@ -27,6 +27,16 @@ grant select, insert, update, delete on table
   public.assets,
   public.asset_history
 to authenticated;
+grant all on table
+  public.roles,
+  public.role_permissions,
+  public.profiles,
+  public.tickets,
+  public.ticket_history,
+  public.ticket_attachments,
+  public.assets,
+  public.asset_history
+to service_role;
 
 -- 2. PASTIKAN RLS AKTIF PADA SELURUH 8 TABEL
 alter table public.roles enable row level security;

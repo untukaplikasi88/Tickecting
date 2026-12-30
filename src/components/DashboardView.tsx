@@ -1,9 +1,13 @@
-import React, { useMemo, useRef } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
+  Check,
+  ClipboardCheck,
+  Copy,
   Download,
   FileJson,
   FileSpreadsheet,
+  Save,
   Upload,
 } from 'lucide-react';
 import {
@@ -30,6 +34,29 @@ interface DashboardViewProps {
   onGoToTickets: () => void;
 }
 
+const HANDOVER_STORAGE_KEY = 'it-ops-log-shift-handover';
+
+interface ShiftHandoverState {
+  note: string;
+  updated_at: string;
+  updated_by: string;
+}
+
+function loadShiftHandover(): ShiftHandoverState {
+  try {
+    const raw = localStorage.getItem(HANDOVER_STORAGE_KEY);
+    if (!raw) return { note: '', updated_at: '', updated_by: '' };
+    const parsed = JSON.parse(raw) as Partial<ShiftHandoverState>;
+    return {
+      note: typeof parsed.note === 'string' ? parsed.note : '',
+      updated_at: typeof parsed.updated_at === 'string' ? parsed.updated_at : '',
+      updated_by: typeof parsed.updated_by === 'string' ? parsed.updated_by : '',
+    };
+  } catch {
+    return { note: '', updated_at: '', updated_by: '' };
+  }
+}
+
 export const DashboardView: React.FC<DashboardViewProps> = ({
   onSelectTicket,
   onGoToTickets,
@@ -37,6 +64,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const {
     tickets,
     ticketCategoryOptions,
+    currentUser,
+    appName,
     can,
     theme,
     buildBackupPayload,
@@ -47,6 +76,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const restoreInputRef = useRef<HTMLInputElement>(null);
   const canExport = can('dashboard', 'export');
+
+  const [handoverSaved, setHandoverSaved] = useState<ShiftHandoverState>(() => loadShiftHandover());
+  const [handoverDraft, setHandoverDraft] = useState<string>(() => loadShiftHandover().note);
+  const [copiedHandover, setCopiedHandover] = useState(false);
 
   const kpis = useMemo(() => {
     const now = new Date();
@@ -123,6 +156,63 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       .sort((a, b) => rank[a.priority] - rank[b.priority])
       .slice(0, 5);
   }, [tickets]);
+
+  const divisionOpenSummary = useMemo(() => {
+    const map = new Map<string, { division: string; open: number; highCritical: number }>();
+    for (const t of tickets) {
+      if (t.status === 'Resolved') continue;
+      const div = (t.reporter_division || 'Tanpa Divisi').trim() || 'Tanpa Divisi';
+      const entry = map.get(div) || { division: div, open: 0, highCritical: 0 };
+      entry.open += 1;
+      if (t.priority === 'Critical' || t.priority === 'Tinggi') {
+        entry.highCritical += 1;
+      }
+      map.set(div, entry);
+    }
+    return Array.from(map.values()).sort((a, b) => b.highCritical - a.highCritical || b.open - a.open);
+  }, [tickets]);
+
+  const handleSaveHandover = () => {
+    const next: ShiftHandoverState = {
+      note: handoverDraft.trim(),
+      updated_at: new Date().toISOString(),
+      updated_by: currentUser?.full_name || currentUser?.username || 'Staff IT',
+    };
+    try {
+      localStorage.setItem(HANDOVER_STORAGE_KEY, JSON.stringify(next));
+      setHandoverSaved(next);
+      pushToast('success', 'Catatan serah-terima shift disimpan.');
+    } catch {
+      pushToast('error', 'Gagal menyimpan catatan serah-terima ke penyimpanan lokal.');
+    }
+  };
+
+  const handleCopyHandoverWA = async () => {
+    const lines = [
+      `*Serah-Terima Shift — ${appName}*`,
+      `Waktu: ${formatDateTimeID(new Date().toISOString())}`,
+      `Tiket Aktif: ${kpis.openPendingCount} | Selesai: ${kpis.resolvedCount} | Avg SLA: ${kpis.avgLabel}`,
+    ];
+    if (divisionOpenSummary.length > 0) {
+      lines.push('', '*Tiket Terbuka per Divisi:*');
+      for (const row of divisionOpenSummary.slice(0, 6)) {
+        const urgent = row.highCritical > 0 ? ` (${row.highCritical} Tinggi/Critical)` : '';
+        lines.push(`- ${row.division}: ${row.open}${urgent}`);
+      }
+    }
+    const noteText = handoverDraft.trim() || handoverSaved.note;
+    if (noteText) {
+      lines.push('', '*Catatan Shift:*', noteText);
+    }
+    try {
+      await navigator.clipboard.writeText(lines.join('\n'));
+      setCopiedHandover(true);
+      pushToast('success', 'Ringkasan serah-terima disalin untuk WhatsApp.');
+      window.setTimeout(() => setCopiedHandover(false), 1800);
+    } catch {
+      pushToast('error', 'Gagal menyalin ringkasan ke clipboard.');
+    }
+  };
 
   const axisColor = theme === 'dark' ? '#94A3B8' : '#475569';
   const gridColor = theme === 'dark' ? '#1E293B' : '#E2E8F0';
@@ -274,6 +364,117 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
         </section>
       )}
+
+      {/* Quick Handover & SLA Indicator */}
+      <section
+        aria-label="Ringkasan SLA divisi dan serah-terima shift"
+        className="grid grid-cols-1 lg:grid-cols-2 gap-4"
+      >
+        {/* Tiket Terbuka per Divisi */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                SLA &amp; Tiket Terbuka per Divisi
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Distribusi antrean aktif (Open, In Progress, Pending)
+              </p>
+            </div>
+            <span className="font-mono tabular-nums text-xs font-bold text-slate-700 dark:text-slate-300">
+              {kpis.openPendingCount} aktif
+            </span>
+          </div>
+
+          {divisionOpenSummary.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-slate-200 dark:border-slate-700 p-4 text-center text-xs text-slate-500 dark:text-slate-400">
+              Seluruh divisi bersih — tidak ada tiket terbuka saat ini.
+            </div>
+          ) : (
+            <ul className="divide-y divide-slate-100 dark:divide-slate-800 max-h-56 overflow-y-auto">
+              {divisionOpenSummary.map((row) => {
+                const ratio = kpis.openPendingCount > 0 ? Math.round((row.open / kpis.openPendingCount) * 100) : 0;
+                return (
+                  <li key={row.division} className="py-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
+                        {row.division}
+                      </span>
+                      <div className="flex items-center gap-2 shrink-0 tabular-nums font-mono">
+                        {row.highCritical > 0 && (
+                          <span className="text-[11px] font-semibold text-red-600 dark:text-red-400">
+                            {row.highCritical} prioritas tinggi
+                          </span>
+                        )}
+                        <span className="font-bold text-slate-900 dark:text-slate-100">
+                          {row.open}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          row.highCritical > 0 ? 'bg-red-500' : 'bg-blue-600'
+                        }`}
+                        style={{ width: `${Math.max(ratio, 8)}%` }}
+                      />
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+
+        {/* Quick Handover Shift Note */}
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 space-y-3 flex flex-col">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <ClipboardCheck className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
+                <span>Catatan Serah-Terima Shift</span>
+              </h2>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Ringkasan cepat antar-shift IT (tersimpan lokal di browser ini)
+              </p>
+            </div>
+          </div>
+
+          <textarea
+            rows={4}
+            value={handoverDraft}
+            onChange={(e) => setHandoverDraft(e.target.value)}
+            placeholder="Contoh: Printer kasir lt. 1 menunggu toner besok pagi; router gudang sudah restart dan stabil."
+            className="w-full flex-1 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs sm:text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
+          />
+
+          {handoverSaved.updated_at && (
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+              Terakhir disimpan: {formatDateTimeID(handoverSaved.updated_at)}
+              {handoverSaved.updated_by ? ` · ${handoverSaved.updated_by}` : ''}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center justify-start gap-2.5">
+            <button
+              type="button"
+              onClick={handleSaveHandover}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold cursor-pointer"
+            >
+              <Save className="w-3.5 h-3.5" />
+              <span>Simpan Catatan</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleCopyHandoverWA()}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+            >
+              {copiedHandover ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedHandover ? 'Tersalin' : 'Salin Ringkasan WA'}</span>
+            </button>
+          </div>
+        </div>
+      </section>
 
       {/* Charts */}
       <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">

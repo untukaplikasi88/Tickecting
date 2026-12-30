@@ -721,7 +721,7 @@ export const AssetQRLabelModal: React.FC<AssetQRLabelModalProps> = ({
           </div>
 
           {/* Footer Actions */}
-          <div className="flex flex-wrap items-center justify-end gap-2.5 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pb-safe">
+          <div className="flex flex-wrap items-center justify-start gap-2.5 px-5 py-3.5 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 pb-[calc(env(safe-area-inset-bottom)+1rem)]">
             <button
               type="button"
               disabled={printing}

@@ -126,16 +126,30 @@ export function mapAuthErrorMessage(
   }
 
   if (
+    lower.includes('request_timeout') ||
+    lower.includes('timeout') ||
+    lower.includes('timed out') ||
+    lower.includes('aborted')
+  ) {
+    return 'Permintaan ke server terlalu lama (timeout). Periksa jaringan lalu coba lagi.';
+  }
+
+  if (
     lower.includes('failed to fetch') ||
     lower.includes('networkerror') ||
     lower.includes('network request failed') ||
     lower.includes('load failed') ||
-    lower.includes('timeout') ||
-    lower.includes('timed out') ||
-    lower.includes('aborted') ||
     lower.includes('econnreset')
   ) {
-    return 'Koneksi terputus atau terlalu lama. Periksa jaringan lalu coba lagi.';
+    if (context === 'create_user' || context === 'reset_password') {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const isNetlifyProd = origin === 'https://tickecting-7ir3.netlify.app';
+      if (!isNetlifyProd && origin) {
+        return `Permintaan ke Edge Function diblokir CORS atau jaringan dari alamat pratinjau (${origin}). Tambahkan origin ini ke secret ALLOWED_ORIGIN di Supabase Edge Functions atau coba dari https://tickecting-7ir3.netlify.app.`;
+      }
+      return 'Gagal terhubung ke Edge Function Supabase (CORS atau jaringan). Periksa secret ALLOWED_ORIGIN (https://tickecting-7ir3.netlify.app) dan koneksi internet lalu coba lagi.';
+    }
+    return 'Koneksi terputus atau diblokir jaringan. Periksa koneksi internet lalu coba lagi.';
   }
 
   if (lower.includes('email not confirmed')) {
@@ -162,6 +176,10 @@ export function mapAuthErrorMessage(
     lower.includes('autentikasi diperlukan')
   ) {
     return 'Sesi Anda telah berakhir atau tidak valid. Silakan keluar lalu masuk kembali.';
+  }
+
+  if (lower.includes('permission denied for table')) {
+    return 'Hak akses database (GRANT untuk service_role) belum diberikan pada tabel terkait. Jalankan GRANT ALL pada tabel di Supabase SQL Editor lalu coba lagi.';
   }
 
   if (
@@ -194,6 +212,10 @@ export function mapAuthErrorMessage(
 
   if (statusCode !== undefined && statusCode >= 500) {
     return 'Terjadi gangguan di server Supabase (500). Coba beberapa saat lagi atau periksa log Edge Function.';
+  }
+
+  if (lower.includes('could not find the') && lower.includes('column')) {
+    return 'Kode Edge Function tidak sesuai kolom tabel profiles. Gunakan kolom id, email, username, full_name, division, phone, role_id, is_active, dan must_change_password sesuai template supabase/functions/admin-create-user/index.ts.';
   }
 
   if (statusCode === 400 && raw) {

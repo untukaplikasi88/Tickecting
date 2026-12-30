@@ -223,7 +223,18 @@ export async function invokeAdminEdgeFunction<T = Record<string, unknown>>(
       data: (parsed || {}) as T,
     };
   } catch (err) {
+    const isAbort =
+      (err instanceof DOMException && err.name === 'AbortError') ||
+      (err instanceof Error && (err.name === 'AbortError' || err.message.toLowerCase().includes('abort')));
+    if (isAbort) {
+      return {
+        ok: false,
+        status: 0,
+        errorMessage: 'request_timeout',
+      };
+    }
     const msg = err instanceof Error ? err.message : 'Network error';
+    console.error(`[IT Ops Log][edge:${functionName}] Fetch failed from origin ${typeof window !== 'undefined' ? window.location.origin : 'unknown'}:`, err);
     return {
       ok: false,
       status: 0,

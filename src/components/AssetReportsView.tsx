@@ -251,7 +251,7 @@ export const AssetReportsView: React.FC<AssetReportsViewProps> = () => {
                 className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-xs font-medium whitespace-nowrap cursor-pointer"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>CSV</span>
+                <span>CSV (Filter)</span>
               </button>
               <button
                 type="button"

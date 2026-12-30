@@ -27,7 +27,7 @@ const PAGE_TITLES: Record<NavTab, string> = {
 };
 
 export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) => {
-  const { appName, isOnline, activeTab, setActiveTab, can, theme, toggleTheme } = useApp();
+  const { appName, effectiveRole, isOnline, activeTab, setActiveTab, can, theme, toggleTheme } = useApp();
   const [scrolled, setScrolled] = useState(false);
 
   useEffect(() => {
@@ -37,7 +37,11 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
-  const currentTitle = PAGE_TITLES[activeTab] || appName;
+  const isAdmin = effectiveRole?.slug === 'admin_it';
+  const currentTitle =
+    activeTab === 'settings' && !isAdmin
+      ? 'Pengaturan & Profil'
+      : PAGE_TITLES[activeTab] || appName;
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 print:bg-white print:text-slate-900">
@@ -97,7 +101,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
 
       {/* Content Viewport wrapped in Pull to Refresh */}
       <PullToRefresh>
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-28 lg:pb-12">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-24">
           {!isOnline && (
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
               <WifiOff className="w-4 h-4 shrink-0" />

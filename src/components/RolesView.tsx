@@ -250,7 +250,7 @@ export const RolesView: React.FC = () => {
                   className="w-full px-3 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-wrap justify-start gap-2.5 pt-2">
                 <button
                   type="button"
                   disabled={creating}
