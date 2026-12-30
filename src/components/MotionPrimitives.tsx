@@ -2,6 +2,75 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, KeyRound, Loader2, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
+function isPageLevelScroller(el: EventTarget | null): el is HTMLElement {
+  if (!(el instanceof HTMLElement)) return false;
+  if (el === document.documentElement || el === document.body) return false;
+  return el.scrollHeight > el.clientHeight + 20 && el.clientHeight >= window.innerHeight * 0.55;
+}
+
+export function getGlobalScrollTop(extraContainer?: HTMLElement | null): number {
+  if (typeof window === 'undefined') return 0;
+  const rootMax = Math.max(
+    window.scrollY || 0,
+    document.documentElement?.scrollTop || 0,
+    document.body?.scrollTop || 0
+  );
+  if (extraContainer && extraContainer.scrollTop > rootMax) {
+    return extraContainer.scrollTop;
+  }
+  return rootMax;
+}
+
+export function subscribeGlobalScroll(onUpdate: (scrollTop: number) => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  let lastScroller: HTMLElement | null = null;
+  const handleScroll = (e?: Event) => {
+    if (e && isPageLevelScroller(e.target)) {
+      lastScroller = e.target;
+    }
+    onUpdate(getGlobalScrollTop(lastScroller));
+  };
+  handleScroll();
+  window.addEventListener('scroll', handleScroll, { passive: true });
+  document.addEventListener('scroll', handleScroll, { capture: true, passive: true });
+  return () => {
+    window.removeEventListener('scroll', handleScroll);
+    document.removeEventListener('scroll', handleScroll, { capture: true });
+  };
+}
+
+export function scrollPageToTop(behavior: ScrollBehavior): void {
+  if (typeof window === 'undefined') return;
+  window.scrollTo({ top: 0, behavior });
+  if (document.documentElement && document.documentElement.scrollTop > 0) {
+    document.documentElement.scrollTo?.({ top: 0, behavior });
+  }
+  if (document.body && document.body.scrollTop > 0) {
+    document.body.scrollTo?.({ top: 0, behavior });
+  }
+  const scrollables = document.querySelectorAll<HTMLElement>('[data-scroll-container]');
+  scrollables.forEach((node) => {
+    if (node.scrollTop > 0) node.scrollTo({ top: 0, behavior });
+  });
+}
+
+function findScrollableAncestor(el: HTMLElement | null): HTMLElement | null {
+  let parent = el?.parentElement || null;
+  while (parent && parent !== document.body && parent !== document.documentElement) {
+    const style = window.getComputedStyle(parent);
+    const overflowY = style.overflowY;
+    if (
+      (overflowY === 'auto' || overflowY === 'scroll') &&
+      parent.scrollHeight > parent.clientHeight + 20 &&
+      parent.clientHeight >= window.innerHeight * 0.45
+    ) {
+      return parent;
+    }
+    parent = parent.parentElement;
+  }
+  return null;
+}
+
 /** Bottom Sheet Drawer (mobile-ergonomic, swipe-to-dismiss ONLY when !locked, no backdrop click close) */
 export const BottomSheet: React.FC<{
   open: boolean;
@@ -38,6 +107,10 @@ export const BottomSheet: React.FC<{
     const delta = e.touches[0].clientY - startYRef.current;
     setDragY(delta > 0 ? Math.min(240, delta) : 0);
   };
+  const handleDragCancel = () => {
+    startYRef.current = null;
+    setDragY(0);
+  };
   const handleDragEnd = () => {
     if (locked || startYRef.current === null) return;
     startYRef.current = null;
@@ -68,6 +141,7 @@ export const BottomSheet: React.FC<{
           onTouchStart={handleDragStart}
           onTouchMove={handleDragMove}
           onTouchEnd={handleDragEnd}
+          onTouchCancel={handleDragCancel}
           className="pt-3 pb-2.5 px-5 border-b border-slate-100 dark:border-slate-800 select-none touch-none"
         >
           <div className="mx-auto w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mb-3" />
@@ -105,13 +179,35 @@ function canUseFinePointer(): boolean {
   return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
 }
 
-/** Spotlight + subtle 3D Tilt wrapper (desktop fine pointer only; no-op on touch/reduced-motion) */
+/** Spotlight + subtle 3D Tilt wrapper (desktop hover tracking + mobile touch/press parity without blocking scroll) */
 export const SpotlightTiltCard: React.FC<{
   className?: string;
   children: React.ReactNode;
 }> = ({ className = '', children }) => {
   const { reducedMotion } = useApp();
   const ref = useRef<HTMLDivElement>(null);
+  const resetTimerRef = useRef<number | null>(null);
+
+  const resetPressAndTilt = () => {
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+      resetTimerRef.current = null;
+    }
+    if (!ref.current) return;
+    ref.current.removeAttribute('data-pressed');
+    ref.current.style.transform = '';
+  };
+
+  useEffect(() => {
+    const onGlobalRelease = () => resetPressAndTilt();
+    window.addEventListener('pointerup', onGlobalRelease, { passive: true });
+    window.addEventListener('pointercancel', onGlobalRelease, { passive: true });
+    return () => {
+      window.removeEventListener('pointerup', onGlobalRelease);
+      window.removeEventListener('pointercancel', onGlobalRelease);
+      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
+    };
+  }, []);
 
   const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
     if (reducedMotion || !canUseFinePointer() || !ref.current) return;
@@ -126,8 +222,26 @@ export const SpotlightTiltCard: React.FC<{
   };
 
   const handleLeave = () => {
-    if (!ref.current) return;
-    ref.current.style.transform = '';
+    resetPressAndTilt();
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (reducedMotion || !ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    const x = Math.max(0, Math.min(rect.width, e.clientX - rect.left));
+    const y = Math.max(0, Math.min(rect.height, e.clientY - rect.top));
+    ref.current.style.setProperty('--spot-x', `${x}px`);
+    ref.current.style.setProperty('--spot-y', `${y}px`);
+    ref.current.setAttribute('data-pressed', 'true');
+
+    if (e.pointerType !== 'mouse') {
+      const rx = ((y / Math.max(1, rect.height)) - 0.5) * -2.2;
+      const ry = ((x / Math.max(1, rect.width)) - 0.5) * 2.2;
+      ref.current.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg) scale(0.985)`;
+    }
+
+    if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
+    resetTimerRef.current = window.setTimeout(resetPressAndTilt, 650);
   };
 
   return (
@@ -135,6 +249,9 @@ export const SpotlightTiltCard: React.FC<{
       ref={ref}
       onMouseMove={handleMove}
       onMouseLeave={handleLeave}
+      onPointerDown={handlePointerDown}
+      onPointerUp={resetPressAndTilt}
+      onPointerCancel={resetPressAndTilt}
       className={`itops-spotlight-card itops-tilt-card ${className}`}
     >
       {children}
@@ -142,7 +259,7 @@ export const SpotlightTiltCard: React.FC<{
   );
 };
 
-/** IntersectionObserver-based Scroll Reveal (instant visible on reduced motion / print) */
+/** IntersectionObserver-based Scroll Reveal (supports window & scroll wrappers; instant visible on reduced motion / print) */
 export const ScrollReveal: React.FC<{
   className?: string;
   children: React.ReactNode;
@@ -161,6 +278,22 @@ export const ScrollReveal: React.FC<{
       setVisible(true);
       return;
     }
+
+    const scrollRoot = findScrollableAncestor(el);
+    const checkViewportOverlap = () => {
+      const rect = el.getBoundingClientRect();
+      const rootBottom = scrollRoot
+        ? scrollRoot.getBoundingClientRect().bottom
+        : window.innerHeight || document.documentElement.clientHeight;
+      if (rect.top <= rootBottom + 60) {
+        setVisible(true);
+        return true;
+      }
+      return false;
+    };
+
+    if (checkViewportOverlap()) return;
+
     const observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) {
@@ -168,10 +301,19 @@ export const ScrollReveal: React.FC<{
           observer.disconnect();
         }
       },
-      { threshold: 0.08 }
+      { root: scrollRoot, threshold: 0.01, rootMargin: '60px 0px' }
     );
     observer.observe(el);
-    return () => observer.disconnect();
+
+    // Safety fallback so mobile cards never stay invisible if observer misses a layout shift
+    const safetyTimer = window.setTimeout(() => {
+      checkViewportOverlap();
+    }, 1200);
+
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(safetyTimer);
+    };
   }, [reducedMotion]);
 
   return (
@@ -208,11 +350,13 @@ export const PullToRefresh: React.FC<{ children: React.ReactNode }> = ({ childre
   const { refreshData, isRefreshing, reducedMotion, pushToast } = useApp();
   const [pullPx, setPullPx] = useState(0);
   const startYRef = useRef<number | null>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
   const threshold = 74;
 
   const handleTouchStart = (e: React.TouchEvent) => {
     if (isRefreshing) return;
-    if (typeof window !== 'undefined' && window.scrollY <= 2) {
+    const scroller = findScrollableAncestor(containerRef.current);
+    if (getGlobalScrollTop(scroller) <= 2) {
       startYRef.current = e.touches[0].clientY;
     } else {
       startYRef.current = null;
@@ -221,7 +365,8 @@ export const PullToRefresh: React.FC<{ children: React.ReactNode }> = ({ childre
 
   const handleTouchMove = (e: React.TouchEvent) => {
     if (startYRef.current === null || isRefreshing) return;
-    if (window.scrollY > 2) {
+    const scroller = findScrollableAncestor(containerRef.current);
+    if (getGlobalScrollTop(scroller) > 2) {
       startYRef.current = null;
       setPullPx(0);
       return;
@@ -232,6 +377,11 @@ export const PullToRefresh: React.FC<{ children: React.ReactNode }> = ({ childre
     } else {
       setPullPx(0);
     }
+  };
+
+  const handleTouchCancel = () => {
+    startYRef.current = null;
+    setPullPx(0);
   };
 
   const handleTouchEnd = async () => {
@@ -256,9 +406,11 @@ export const PullToRefresh: React.FC<{ children: React.ReactNode }> = ({ childre
 
   return (
     <div
+      ref={containerRef}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={() => void handleTouchEnd()}
+      onTouchCancel={handleTouchCancel}
       className="relative"
     >
       {showIndicator && (
@@ -297,16 +449,13 @@ export const PullToRefresh: React.FC<{ children: React.ReactNode }> = ({ childre
   );
 };
 
-/** Back to Top button (auto-appears after scroll > 360px, positioned cleanly above FAB) */
+/** Back to Top button (reads window & wrapper scroll on desktop/mobile, positioned cleanly above FAB) */
 export const BackToTopButton: React.FC = () => {
   const { reducedMotion } = useApp();
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    const onScroll = () => setVisible(window.scrollY > 360);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return subscribeGlobalScroll((top) => setVisible(top > 360));
   }, []);
 
   if (!visible) return null;
@@ -314,12 +463,10 @@ export const BackToTopButton: React.FC = () => {
   return (
     <button
       type="button"
-      onClick={() =>
-        window.scrollTo({ top: 0, behavior: reducedMotion ? 'auto' : 'smooth' })
-      }
+      onClick={() => scrollPageToTop(reducedMotion ? 'auto' : 'smooth')}
       aria-label="Kembali ke atas"
       title="Kembali ke atas"
-      className="itops-back-to-top fixed right-4 lg:right-6 bottom-[152px] lg:bottom-[88px] z-30 min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200 shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 hover:-translate-y-0.5 transition-all backdrop-blur-xs cursor-pointer print:hidden"
+      className="itops-back-to-top fixed right-4 lg:right-6 bottom-[96px] lg:bottom-[88px] z-30 min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-full border border-slate-300 dark:border-slate-700 bg-white/95 dark:bg-slate-900/95 text-slate-700 dark:text-slate-200 shadow-md hover:bg-slate-100 dark:hover:bg-slate-800 hover:-translate-y-0.5 active:scale-95 transition-all backdrop-blur-xs cursor-pointer print:hidden"
     >
       <ArrowUp className="w-4 h-4" />
     </button>

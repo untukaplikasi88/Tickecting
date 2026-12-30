@@ -143,11 +143,13 @@ export function mapAuthErrorMessage(
   ) {
     if (context === 'create_user' || context === 'reset_password') {
       const origin = typeof window !== 'undefined' ? window.location.origin : '';
-      const isNetlifyProd = origin === 'https://tickecting-7ir3.netlify.app';
+      const isNetlifyProd =
+        origin === 'https://tickecting-wkho.netlify.app' ||
+        origin === 'https://tickecting-7ir3.netlify.app';
       if (!isNetlifyProd && origin) {
-        return `Permintaan ke Edge Function diblokir CORS atau jaringan dari alamat pratinjau (${origin}). Tambahkan origin ini ke secret ALLOWED_ORIGIN di Supabase Edge Functions atau coba dari https://tickecting-7ir3.netlify.app.`;
+        return `Permintaan ke Edge Function diblokir CORS atau jaringan dari alamat pratinjau (${origin}). Tambahkan origin ini ke secret ALLOWED_ORIGIN di Supabase Edge Functions atau coba dari https://tickecting-wkho.netlify.app.`;
       }
-      return 'Gagal terhubung ke Edge Function Supabase (CORS atau jaringan). Periksa secret ALLOWED_ORIGIN (https://tickecting-7ir3.netlify.app) dan koneksi internet lalu coba lagi.';
+      return 'Gagal terhubung ke Edge Function Supabase (CORS atau jaringan). Periksa secret ALLOWED_ORIGIN (https://tickecting-wkho.netlify.app) dan koneksi internet lalu coba lagi.';
     }
     return 'Koneksi terputus atau diblokir jaringan. Periksa koneksi internet lalu coba lagi.';
   }

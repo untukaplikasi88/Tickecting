@@ -8,6 +8,7 @@ export type AppModule =
   | 'master_data'
   | 'users'
   | 'roles'
+  | 'shift_schedule'
   | 'settings';
 
 export type CategoryScope = 'ticket' | 'asset' | 'both';
@@ -279,5 +280,6 @@ export const APP_MODULES: { key: AppModule; label: string; description: string }
   { key: 'master_data', label: 'Master Data', description: 'Kelola Master Kategori & Master Divisi dinamis' },
   { key: 'users', label: 'Manajemen User', description: 'Tambah, ubah profil, dan nonaktifkan user' },
   { key: 'roles', label: 'Hak Akses / Role', description: 'Tambah/edit role dan kustomisasi matriks izin' },
+  { key: 'shift_schedule', label: 'Jadwal Dinas', description: 'Matriks rotasi shift dan kalender libur nasional' },
   { key: 'settings', label: 'Pengaturan & SQL', description: 'Status koneksi, SQL migration, dan backup' },
 ];

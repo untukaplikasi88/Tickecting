@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Moon, Plus, RefreshCw, Sun, WifiOff } from 'lucide-react';
 import { useApp, type NavTab } from '../context/AppContext';
 import { FloatingActionButton, MobileBottomNav } from './AppNavigation';
-import { BackToTopButton, PullToRefresh } from './MotionPrimitives';
+import { BackToTopButton, PullToRefresh, subscribeGlobalScroll } from './MotionPrimitives';
 import type { TicketPriority } from '../types';
 
 interface AppShellProps {
@@ -19,10 +19,12 @@ const PAGE_TITLES: Record<NavTab, string> = {
   asset_reports: 'Laporan Aset',
   assets: 'Master Aset',
   scan_asset: 'Scan Aset',
+  asset_detail: 'Detail Aset',
   master_data: 'Master Data',
   history: 'Riwayat / Log',
   users: 'Manajemen User',
   roles: 'Hak Akses / Role',
+  shift_schedule: 'Jadwal Dinas',
   settings: 'Pengaturan & SQL',
 };
 
@@ -44,10 +46,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
   const isSyncing = isOnline && (isRefreshing || realtimeStatus === 'connecting');
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 12);
-    onScroll();
-    window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return subscribeGlobalScroll((top) => setScrolled(top > 12));
   }, []);
 
   const isAdmin = effectiveRole?.slug === 'admin_it';
@@ -62,8 +61,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
       <header
         className={`sticky top-0 z-30 pt-safe min-h-14 sm:min-h-16 px-4 sm:px-6 text-white border-b transition-all duration-200 print:hidden ${
           scrolled
-            ? 'bg-blue-800/95 dark:bg-slate-900/95 backdrop-blur-md border-white/15 shadow-md'
-            : 'bg-gradient-to-r from-blue-700 to-indigo-800 dark:from-slate-900 dark:to-blue-950 border-white/10 shadow-sm'
+            ? 'bg-[#0f172a]/95 dark:bg-slate-950/95 backdrop-blur-md border-emerald-500/20 shadow-md'
+            : 'bg-gradient-to-r from-[#0f172a] via-[#152238] to-[#1e293b] border-white/10 shadow-sm'
         }`}
       >
         <div className="h-14 sm:h-16 max-w-6xl mx-auto flex items-center justify-between gap-3">
@@ -71,14 +70,14 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
             <button
               type="button"
               onClick={() => setActiveTab('home')}
-              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 active:scale-[0.97] text-white text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer"
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 active:scale-[0.97] text-white text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4 shrink-0" />
               <span className="hidden sm:inline">Kembali ke Menu</span>
               <span className="sm:hidden">Menu</span>
             </button>
 
-            <span className="text-white/35 shrink-0" aria-hidden="true">
+            <span className="text-white/30 shrink-0" aria-hidden="true">
               /
             </span>
 
@@ -91,10 +90,10 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
                 !isOnline
-                  ? 'border-amber-300/50 bg-amber-500/20 text-amber-100'
+                  ? 'border-amber-300/40 bg-amber-500/20 text-amber-100'
                   : isSyncing
-                  ? 'border-sky-300/50 bg-sky-500/20 text-sky-100'
-                  : 'border-emerald-300/40 bg-emerald-500/20 text-emerald-100'
+                  ? 'border-cyan-300/40 bg-cyan-500/20 text-cyan-100'
+                  : 'border-emerald-400/40 bg-emerald-500/20 text-emerald-100'
               }`}
             >
               {isSyncing ? (
@@ -121,7 +120,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Mode terang' : 'Mode gelap'}
-              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-white/25 bg-white/10 hover:bg-white/20 active:scale-[0.97] text-white transition-all cursor-pointer"
+              className="min-h-[38px] min-w-[38px] inline-flex items-center justify-center rounded-xl border border-white/15 bg-white/10 hover:bg-white/15 active:scale-[0.97] text-white transition-all cursor-pointer"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -130,7 +129,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
               <button
                 type="button"
                 onClick={() => onOpenQuickLog('Sedang')}
-                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 sm:px-4 rounded-xl bg-white text-blue-800 dark:bg-blue-600 dark:text-white hover:bg-blue-50 dark:hover:bg-blue-500 active:scale-[0.97] text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 sm:px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 active:scale-[0.97] text-slate-950 text-xs sm:text-sm font-semibold transition-all whitespace-nowrap shrink-0 cursor-pointer shadow-sm"
               >
                 <Plus className="w-4 h-4 shrink-0" />
                 <span className="hidden sm:inline">Catat Cepat</span>

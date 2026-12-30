@@ -1,106 +1,159 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Camera,
-  FileBarChart2,
   Home,
   ListTodo,
   Package,
   Plus,
   QrCode,
-  AlertTriangle,
+  Settings,
 } from 'lucide-react';
 import { useApp, type NavTab } from '../context/AppContext';
 import { BottomSheet } from './MotionPrimitives';
 import type { TicketPriority } from '../types';
 
-/** Fixed mobile/PWA bottom navigation for core modules (hidden on desktop & print) */
-export const MobileBottomNav: React.FC = () => {
-  const { activeTab, setActiveTab, tickets, can } = useApp();
+const OPEN_SHEET_EVENT = 'itops:open-action-sheet';
+
+/**
+ * Mobile/PWA Fixed Bottom Navigation Bar with prominent integrated center FAB
+ * Slots: Home · Tiket · [Center: + Log Cepat / Scan QR] · Aset · Setting
+ * (hidden on desktop lg+ and print)
+ */
+export const MobileBottomNav: React.FC<{
+  onOpenQuickLog?: (priority?: TicketPriority) => void;
+}> = ({ onOpenQuickLog }) => {
+  const { activeTab, setActiveTab, tickets, can, currentUser } = useApp();
   const openCount = tickets.filter((t) => t.status === 'Open').length;
 
-  const allItems: Array<{
-    tab: NavTab;
-    label: string;
-    icon: React.FC<{ className?: string }>;
-    badge?: number;
-    visible: boolean;
-  }> = [
-    { tab: 'home', label: 'Menu', icon: Home, visible: true },
-    {
-      tab: 'tickets',
-      label: 'Tiket',
-      icon: ListTodo,
-      badge: openCount > 0 ? openCount : undefined,
-      visible: can('tickets', 'view'),
-    },
-    {
-      tab: 'scan_asset',
-      label: 'Scan',
-      icon: QrCode,
-      visible: can('scan_asset', 'view'),
-    },
-    {
-      tab: 'assets',
-      label: 'Aset',
-      icon: Package,
-      visible: can('assets', 'view'),
-    },
-    {
-      tab: 'reports',
-      label: 'Laporan',
-      icon: FileBarChart2,
-      visible: can('dashboard', 'export') || can('tickets', 'export') || can('tickets', 'view'),
-    },
-  ];
-  const items = allItems.filter((i) => i.visible);
+  const canTickets = can('tickets', 'view');
+  const canHistory = can('tickets', 'view') || can('dashboard', 'view');
+  const canAssets = can('assets', 'view');
+  const canScan = can('scan_asset', 'view');
+  const canQuickLog = can('quick_log', 'create');
+
+  const ticketTarget: NavTab | null = canTickets ? 'tickets' : canHistory ? 'history' : null;
+  const assetTarget: NavTab | null = canAssets ? 'assets' : canScan ? 'scan_asset' : null;
+  const canCenterAction = canQuickLog || canScan;
+
+  const handleCenterAction = () => {
+    if (canQuickLog && canScan) {
+      window.dispatchEvent(new CustomEvent(OPEN_SHEET_EVENT));
+    } else if (canQuickLog && onOpenQuickLog) {
+      onOpenQuickLog('Sedang');
+    } else if (canQuickLog) {
+      window.dispatchEvent(new CustomEvent(OPEN_SHEET_EVENT));
+    } else if (canScan) {
+      setActiveTab('scan_asset');
+    }
+  };
+
+  const renderSlotButton = (
+    key: string,
+    label: string,
+    icon: React.FC<{ className?: string }>,
+    targetTab: NavTab | null,
+    isActive: boolean,
+    badge?: number
+  ) => {
+    if (!targetTab) {
+      return <div key={key} className="min-h-[56px]" aria-hidden="true" />;
+    }
+    const Icon = icon;
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => setActiveTab(targetTab)}
+        aria-current={isActive ? 'page' : undefined}
+        className={`relative min-h-[56px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
+          isActive
+            ? 'text-emerald-700 dark:text-emerald-400'
+            : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200'
+        }`}
+      >
+        <div
+          className={`relative px-2.5 py-1 rounded-xl transition-colors ${
+            isActive ? 'bg-emerald-500/12 dark:bg-emerald-400/15' : ''
+          }`}
+        >
+          <Icon className="w-5 h-5" />
+          {badge !== undefined && badge > 0 && (
+            <span className="absolute -top-1 right-0 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono tabular-nums flex items-center justify-center">
+              {badge > 99 ? '99+' : badge}
+            </span>
+          )}
+        </div>
+        <span className={`text-[10px] leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
+          {label}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <nav
       aria-label="Navigasi bawah mobile"
-      className="itops-mobile-nav lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-safe shadow-[0_-4px_20px_rgba(15,23,42,0.06)] print:hidden"
+      className="itops-mobile-nav lg:hidden fixed inset-x-0 bottom-0 z-40 border-t border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-safe shadow-[0_-6px_24px_rgba(15,23,42,0.08)] print:hidden"
     >
-      <div className="grid grid-flow-col auto-cols-fr max-w-lg mx-auto px-1">
-        {items.map((item) => {
-          const Icon = item.icon;
-          const isActive =
-            activeTab === item.tab ||
-            (item.tab === 'reports' && activeTab === 'asset_reports');
-          return (
-            <button
-              key={item.tab}
-              type="button"
-              onClick={() => setActiveTab(item.tab)}
-              aria-current={isActive ? 'page' : undefined}
-              className={`relative min-h-[58px] flex flex-col items-center justify-center gap-0.5 transition-colors cursor-pointer ${
-                isActive
-                  ? 'text-blue-700 dark:text-blue-400'
-                  : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
-              }`}
-            >
-              <div
-                className={`relative px-3 py-1 rounded-full transition-colors ${
-                  isActive ? 'bg-blue-100/90 dark:bg-blue-950/70' : ''
-                }`}
+      <div className="grid grid-cols-5 items-end max-w-lg mx-auto px-1">
+        {renderSlotButton('home', 'Home', Home, 'home', activeTab === 'home')}
+
+        {renderSlotButton(
+          'tickets',
+          canTickets ? 'Tiket' : 'Histori',
+          ListTodo,
+          ticketTarget,
+          activeTab === 'tickets' || activeTab === 'history',
+          openCount
+        )}
+
+        {/* Prominent Center Integrated FAB */}
+        <div className="flex flex-col items-center justify-end pb-1.5">
+          {canCenterAction ? (
+            <>
+              <button
+                type="button"
+                onClick={handleCenterAction}
+                aria-label="Aksi cepat IT Ops Log"
+                title="Catat Cepat / Scan QR"
+                className="itops-fab -mt-6 w-14 h-14 rounded-full bg-gradient-to-br from-[#0f172a] via-[#134e4a] to-emerald-600 hover:brightness-110 active:scale-95 text-white border-4 border-slate-100 dark:border-slate-950 shadow-lg shadow-emerald-950/30 flex items-center justify-center transition-all cursor-pointer"
               >
-                <Icon className="w-5 h-5" />
-                {item.badge !== undefined && (
-                  <span className="absolute -top-1 right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-white text-[9px] font-bold font-mono tabular-nums flex items-center justify-center">
-                    {item.badge > 99 ? '99+' : item.badge}
-                  </span>
-                )}
-              </div>
-              <span className={`text-[10px] leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
-                {item.label}
+                <Plus className="w-6 h-6 stroke-[2.5]" />
+              </button>
+              <span className="mt-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-300 leading-none whitespace-nowrap">
+                {canQuickLog && canScan ? 'Log / QR' : canQuickLog ? 'Catat' : 'Scan QR'}
               </span>
-            </button>
-          );
-        })}
+            </>
+          ) : (
+            <div className="min-h-[56px]" aria-hidden="true" />
+          )}
+        </div>
+
+        {renderSlotButton(
+          'assets',
+          canAssets ? 'Aset' : 'Scan',
+          canAssets ? Package : QrCode,
+          assetTarget,
+          activeTab === 'assets' || activeTab === 'scan_asset' || activeTab === 'asset_reports'
+        )}
+
+        {renderSlotButton(
+          'settings',
+          'Setting',
+          Settings,
+          can('settings', 'view') || Boolean(currentUser) ? 'settings' : null,
+          activeTab === 'settings'
+        )}
       </div>
     </nav>
   );
 };
 
-/** Floating Action Button with Bottom Sheet quick menu on mobile (safe spacing above Bottom Nav) */
+/**
+ * Desktop Floating Action Button + Shared Bottom Sheet quick menu
+ * (Desktop lg+ shows floating pill button; Mobile triggers the same BottomSheet via integrated center nav FAB)
+ */
 export const FloatingActionButton: React.FC<{
   onOpenQuickLog: (priority?: TicketPriority) => void;
 }> = ({ onOpenQuickLog }) => {
@@ -111,7 +164,23 @@ export const FloatingActionButton: React.FC<{
   const canQuickLog = can('quick_log', 'create');
   const canScan = can('scan_asset', 'view');
 
-  if ((!canQuickLog && !canScan) || activeTab === 'scan_asset') return null;
+  useEffect(() => {
+    const onOpenSheet = () => {
+      if (canQuickLog && canScan) {
+        setSheetOpen(true);
+      } else if (canQuickLog) {
+        onOpenQuickLog('Sedang');
+      } else if (canScan) {
+        setActiveTab('scan_asset');
+      }
+    };
+    window.addEventListener(OPEN_SHEET_EVENT, onOpenSheet);
+    return () => window.removeEventListener(OPEN_SHEET_EVENT, onOpenSheet);
+  }, [canQuickLog, canScan, onOpenQuickLog, setActiveTab]);
+
+  const hideDesktopButton = activeTab === 'scan_asset';
+
+  if (!canQuickLog && !canScan) return null;
 
   const handleMagneticMove = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (
@@ -145,19 +214,21 @@ export const FloatingActionButton: React.FC<{
 
   return (
     <>
-      <button
-        ref={fabRef}
-        type="button"
-        onMouseMove={handleMagneticMove}
-        onMouseLeave={handleMagneticLeave}
-        onClick={handlePrimaryClick}
-        aria-label="Aksi cepat IT Ops Log"
-        title="Catat Cepat / Scan Aset"
-        className="itops-fab itops-magnetic fixed right-4 lg:right-6 bottom-[82px] lg:bottom-6 z-40 h-14 px-4 lg:px-5 rounded-full bg-blue-600 hover:bg-blue-700 hover:-translate-y-0.5 active:scale-95 text-white shadow-lg shadow-blue-600/30 inline-flex items-center gap-2 font-semibold text-sm transition-all cursor-pointer print:hidden"
-      >
-        <Plus className="w-5 h-5 shrink-0" />
-        <span className="hidden sm:inline">Aksi Cepat</span>
-      </button>
+      {!hideDesktopButton && (
+        <button
+          ref={fabRef}
+          type="button"
+          onMouseMove={handleMagneticMove}
+          onMouseLeave={handleMagneticLeave}
+          onClick={handlePrimaryClick}
+          aria-label="Aksi cepat IT Ops Log"
+          title="Catat Cepat / Scan Aset"
+          className="itops-fab itops-magnetic hidden lg:inline-flex fixed right-6 bottom-6 z-40 h-14 px-5 rounded-full bg-gradient-to-r from-[#0f172a] via-[#134e4a] to-emerald-600 hover:brightness-110 hover:-translate-y-0.5 active:scale-95 text-white shadow-lg shadow-emerald-950/30 border border-emerald-400/25 items-center gap-2 font-semibold text-sm transition-all cursor-pointer print:hidden"
+        >
+          <Plus className="w-5 h-5 shrink-0" />
+          <span>Log / QR</span>
+        </button>
+      )}
 
       <BottomSheet
         open={sheetOpen}
@@ -173,7 +244,7 @@ export const FloatingActionButton: React.FC<{
                 setSheetOpen(false);
                 onOpenQuickLog('Sedang');
               }}
-              className="w-full min-h-[56px] flex items-center gap-3.5 px-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-blue-50 dark:hover:bg-blue-950/40 text-left transition-colors cursor-pointer"
+              className="w-full min-h-[56px] flex items-center gap-3.5 px-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 text-left transition-colors cursor-pointer"
             >
               <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0">
                 <Camera className="w-5 h-5" />
@@ -219,9 +290,9 @@ export const FloatingActionButton: React.FC<{
                 setSheetOpen(false);
                 setActiveTab('scan_asset');
               }}
-              className="w-full min-h-[56px] flex items-center gap-3.5 px-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-orange-50 dark:hover:bg-orange-950/30 text-left transition-colors cursor-pointer"
+              className="w-full min-h-[56px] flex items-center gap-3.5 px-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-800/60 hover:bg-cyan-50 dark:hover:bg-cyan-950/30 text-left transition-colors cursor-pointer"
             >
-              <div className="w-10 h-10 rounded-xl bg-orange-600 text-white flex items-center justify-center shrink-0">
+              <div className="w-10 h-10 rounded-xl bg-cyan-600 text-white flex items-center justify-center shrink-0">
                 <QrCode className="w-5 h-5" />
               </div>
               <div>

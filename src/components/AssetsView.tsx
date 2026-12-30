@@ -27,7 +27,7 @@ import {
   type AssetCondition,
 } from '../types';
 import { AssetDetailDrawer } from './AssetDetailDrawer';
-import { AssetQRLabelModal, AssetQRPreview } from './AssetQRLabelModal';
+import { AssetQRLabelModal, AssetQRPreview, getAssetQRValue } from './AssetQRLabelModal';
 import { LightboxModal, type LightboxItem } from './LightboxModal';
 import { AssetsSkeleton } from './MotionPrimitives';
 
@@ -451,7 +451,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
               <div
                 key={asset.id}
                 onClick={() => setSelectedAssetId(asset.id)}
-                className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col hover:border-blue-400 dark:hover:border-blue-600 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] transition-all cursor-pointer"
+                className="itops-hover-lift rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden flex flex-col hover:border-blue-400 dark:hover:border-blue-600 hover:shadow-md active:scale-[0.985] transition-all cursor-pointer"
               >
                 <div className="aspect-[16/10] w-full bg-slate-100 dark:bg-slate-800 overflow-hidden border-b border-slate-100 dark:border-slate-800">
                   <img
@@ -777,17 +777,20 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                         </button>
                         <div className="min-w-0">
                           <div className="text-xs font-semibold text-slate-900 dark:text-slate-100">
-                            Preview Foto &amp; QR Code (S/N)
+                            Preview Foto &amp; QR Code Detail Aset
                           </div>
                           <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                            QR dibuat otomatis dari Serial Number (fallback Kode Aset).
+                            QR mengarah otomatis ke halaman detail aset ({assetCode.trim() || 'kode aset'}).
                           </p>
                         </div>
                       </div>
                       <div className="sm:col-span-4 flex flex-col items-center">
                         <div className="w-24 h-24">
                           <AssetQRPreview
-                            value={serialNumber.trim() || assetCode.trim()}
+                            value={getAssetQRValue({
+                              asset_code: assetCode.trim(),
+                              serial_number: serialNumber.trim(),
+                            })}
                             size={120}
                             className="w-full h-full p-1.5"
                             onClick={(url) => {
@@ -795,7 +798,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                                 {
                                   id: 'draft-qr-preview',
                                   url,
-                                  file_name: `${assetCode || 'Aset'} · S/N: ${serialNumber.trim() || assetCode.trim()}`,
+                                  file_name: `${assetCode.trim() || 'Aset'}${serialNumber.trim() ? ` · S/N: ${serialNumber.trim()}` : ''}`,
                                   attachment_type: 'Label QR',
                                 },
                               ]);
@@ -857,7 +860,10 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                       </button>
                       <div className="w-24 h-24">
                         <AssetQRPreview
-                          value={serialNumber.trim() || assetCode.trim()}
+                          value={getAssetQRValue({
+                            asset_code: assetCode.trim(),
+                            serial_number: serialNumber.trim(),
+                          })}
                           size={120}
                           className="w-full h-full p-1.5"
                           onClick={(url) => {
@@ -865,7 +871,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                               {
                                 id: 'draft-qr-preview-upload',
                                 url,
-                                file_name: `${assetCode || 'Aset'} · S/N: ${serialNumber.trim() || assetCode.trim()}`,
+                                file_name: `${assetCode.trim() || 'Aset'}${serialNumber.trim() ? ` · S/N: ${serialNumber.trim()}` : ''}`,
                                 attachment_type: 'Label QR',
                               },
                             ]);

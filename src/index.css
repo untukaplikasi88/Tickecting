@@ -15,6 +15,7 @@
   body {
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
     overflow-x: hidden;
+    overflow-x: clip;
   }
 
   .font-mono,
@@ -242,12 +243,38 @@ html[data-reduced-motion="true"] *::after {
   will-change: transform;
 }
 
-/* Optional subtle hover feedback utility */
-.itops-interactive-row {
-  transition: background-color 0.15s ease, transform 0.12s ease;
+/* Reduced-motion hard reset for cards, spotlight & interactive buttons */
+html[data-reduced-motion="true"] .itops-hover-lift,
+html[data-reduced-motion="true"] .itops-tilt-card,
+html[data-reduced-motion="true"] .itops-magnetic,
+html[data-reduced-motion="true"] .itops-interactive-row {
+  transform: none !important;
+  transition: none !important;
 }
-.itops-interactive-row:active {
-  transform: scale(0.995);
+html[data-reduced-motion="true"] .itops-spotlight-card::before {
+  opacity: 0 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .itops-hover-lift,
+  .itops-tilt-card,
+  .itops-magnetic,
+  .itops-interactive-row {
+    transform: none !important;
+  }
+  .itops-spotlight-card::before {
+    opacity: 0 !important;
+  }
+}
+
+/* Optional subtle hover & touch-press feedback utility */
+.itops-interactive-row {
+  transition: background-color 0.15s ease, transform 0.14s cubic-bezier(0.16, 1, 0.3, 1);
+  touch-action: manipulation;
+}
+html:not([data-reduced-motion="true"]) .itops-interactive-row:active,
+html:not([data-reduced-motion="true"]) .itops-interactive-row[data-pressed="true"] {
+  transform: scale(0.992);
 }
 
 /* Scroll Reveal (degrades immediately to visible when reduced motion is active) */
@@ -269,44 +296,63 @@ html[data-reduced-motion="true"] .itops-reveal {
   }
 }
 
-/* Desktop fine-pointer ONLY effects (Magnetic, Spotlight, Tilt, Hover Lift, Custom Cursor) */
+/* Unified Card Effects: Desktop hover/pointer-tracking + Mobile touch/press parity */
+html:not([data-reduced-motion="true"]) .itops-hover-lift {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, border-color 0.18s ease;
+}
+html:not([data-reduced-motion="true"]) .itops-hover-lift:active,
+html:not([data-reduced-motion="true"]) .itops-hover-lift[data-pressed="true"] {
+  transform: scale(0.985);
+}
+
+.itops-spotlight-card {
+  position: relative;
+  overflow: hidden;
+}
+html:not([data-reduced-motion="true"]) .itops-spotlight-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+  background: radial-gradient(
+    260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
+    rgba(255, 255, 255, 0.20),
+    transparent 70%
+  );
+}
+html:not([data-reduced-motion="true"]) .itops-spotlight-card:active::before,
+html:not([data-reduced-motion="true"]) .itops-spotlight-card[data-pressed="true"]::before {
+  opacity: 1;
+}
+
+html:not([data-reduced-motion="true"]) .itops-tilt-card {
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+/* Touch/coarse pointer press parity (does NOT block vertical or carousel scroll) */
+@media (hover: none), (pointer: coarse) {
+  html:not([data-reduced-motion="true"]) .itops-tilt-card:active,
+  html:not([data-reduced-motion="true"]) .itops-tilt-card[data-pressed="true"] {
+    transform: scale(0.985);
+  }
+}
+
+/* Desktop fine-pointer ONLY effects (Hover Lift, Pointer Spotlight, Magnetic, Custom Cursor) */
 .itops-cursor-ring {
   display: none;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  html:not([data-reduced-motion="true"]) .itops-hover-lift {
-    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, border-color 0.18s ease;
-  }
   html:not([data-reduced-motion="true"]) .itops-hover-lift:hover {
     transform: translateY(-2px);
   }
 
-  .itops-spotlight-card {
-    position: relative;
-    overflow: hidden;
-  }
-  html:not([data-reduced-motion="true"]) .itops-spotlight-card::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    pointer-events: none;
-    opacity: 0;
-    transition: opacity 0.22s ease;
-    background: radial-gradient(
-      260px circle at var(--spot-x, 50%) var(--spot-y, 50%),
-      rgba(255, 255, 255, 0.18),
-      transparent 70%
-    );
-  }
   html:not([data-reduced-motion="true"]) .itops-spotlight-card:hover::before {
     opacity: 1;
-  }
-
-  html:not([data-reduced-motion="true"]) .itops-tilt-card {
-    transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-    transform-style: preserve-3d;
-    will-change: transform;
   }
 
   html:not([data-reduced-motion="true"]) .itops-magnetic {
@@ -360,6 +406,11 @@ html[data-reduced-motion="true"] .itops-reveal {
     margin: 0;
   }
 
+  @page label394x94 {
+    size: 3.94in 0.94in;
+    margin: 0;
+  }
+
   html,
   body {
     background: #ffffff !important;
@@ -407,18 +458,22 @@ html[data-reduced-motion="true"] .itops-reveal {
   body.printing-asset-labels > #itops-label-print-sheet {
     display: block !important;
     position: static !important;
-    width: 2.30in !important;
+    width: var(--itops-print-w, 2.30in) !important;
     margin: 0 !important;
     padding: 0 !important;
     background: #ffffff !important;
   }
 
+  body.printing-asset-labels[data-print-profile="pt-d600"] > #itops-label-print-sheet {
+    width: var(--itops-print-w, 3.94in) !important;
+  }
+
   body.printing-asset-labels .itops-print-label-page {
     page: label230x94;
-    width: 2.30in !important;
-    height: 0.94in !important;
+    width: var(--itops-print-w, 2.30in) !important;
+    height: var(--itops-print-h, 0.94in) !important;
     margin: 0 !important;
-    padding: 0.03in !important;
+    padding: var(--itops-print-pad-y, 0.03in) var(--itops-print-pad-x, 0.03in) !important;
     box-sizing: border-box !important;
     background: #ffffff !important;
     display: flex !important;
@@ -431,8 +486,57 @@ html[data-reduced-motion="true"] .itops-reveal {
     break-inside: avoid !important;
   }
 
+  body.printing-asset-labels[data-print-profile="pt-d600"] .itops-print-label-page {
+    page: label394x94;
+    width: var(--itops-print-w, 3.94in) !important;
+    height: var(--itops-print-h, 0.94in) !important;
+    padding: var(--itops-print-pad-y, 0.03in) var(--itops-print-pad-x, 0.04in) !important;
+  }
+
   body.printing-asset-labels .itops-print-label-page:last-child {
     page-break-after: auto !important;
     break-after: auto !important;
+  }
+
+  /* When printing Jadwal Dinas */
+  body.printing-jadwal-dinas {
+    background: #ffffff !important;
+    color: #000000 !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body.printing-jadwal-dinas @page {
+    size: landscape;
+    margin: 8mm;
+  }
+
+  body.printing-jadwal-dinas header,
+  body.printing-jadwal-dinas nav,
+  body.printing-jadwal-dinas .print\:hidden {
+    display: none !important;
+  }
+
+  body.printing-jadwal-dinas [data-print-scope="jadwal-dinas"] {
+    display: block !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  body.printing-jadwal-dinas table {
+    width: 100% !important;
+    font-size: 9px !important;
+    border-collapse: collapse !important;
+  }
+
+  body.printing-jadwal-dinas th,
+  body.printing-jadwal-dinas td {
+    position: static !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+    padding: 3px 2px !important;
   }
 }

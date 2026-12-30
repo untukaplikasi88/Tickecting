@@ -1,10 +1,10 @@
 import React, { useRef, useState } from 'react';
-import { ClipboardList, Eye, EyeOff, Loader2, Moon, Sun } from 'lucide-react';
+import { ClipboardList, Eye, EyeOff, Loader2, Moon, QrCode, Sun } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import { normalizeUsername } from '../lib/authHelpers';
 
 export const LoginView: React.FC = () => {
-  const { appName, theme, toggleTheme, loginWithSupabase } = useApp();
+  const { appName, theme, toggleTheme, loginWithSupabase, routeAssetCode } = useApp();
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -81,9 +81,26 @@ export const LoginView: React.FC = () => {
               {appName}
             </h1>
             <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-              Masuk menggunakan username akun Anda
+              {routeAssetCode
+                ? 'Masuk untuk membuka detail & foto aset hasil scan QR'
+                : 'Masuk menggunakan username akun Anda'}
             </p>
           </div>
+
+          {routeAssetCode && (
+            <div
+              role="status"
+              className="mb-4 rounded-xl border border-emerald-500/35 bg-emerald-50/85 dark:bg-emerald-950/45 px-3.5 py-2.5 flex items-start gap-2.5 text-xs text-emerald-900 dark:text-emerald-200"
+            >
+              <QrCode className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600 dark:text-emerald-400" />
+              <div className="min-w-0">
+                <div className="font-semibold">Tautan Scan QR Aset Terdeteksi</div>
+                <p className="mt-0.5 text-[11px] text-emerald-800/90 dark:text-emerald-200/85 break-all">
+                  Kode: <strong className="font-mono">{routeAssetCode}</strong>. Setelah login, Anda akan diarahkan langsung ke halaman detail aset ini.
+                </p>
+              </div>
+            </div>
+          )}
 
           {/* Login Form (Username-based, no self-signup or demo) */}
           <form onSubmit={handleSubmit} className="space-y-4">

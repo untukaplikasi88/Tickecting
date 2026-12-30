@@ -276,7 +276,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                       {
                         id: `asset-qr-${asset.id}`,
                         url: dataUrl,
-                        file_name: `${asset.asset_code} · S/N: ${getAssetQRValue(asset)}`,
+                        file_name: `${asset.asset_code}${asset.serial_number ? ` · S/N: ${asset.serial_number}` : ''}`,
                         attachment_type: 'Label QR',
                       },
                     ]);
@@ -285,7 +285,7 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 />
               </div>
               <div className="col-span-2 text-center font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                QR S/N: {getAssetQRValue(asset)}
+                {asset.asset_code} · S/N: {asset.serial_number || '-'}
               </div>
             </div>
 

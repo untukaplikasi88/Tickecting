@@ -27,6 +27,7 @@ const envOrigins = (Deno.env.get('ALLOWED_ORIGIN') || '')
 const ALLOWED_ORIGINS = Array.from(
   new Set([
     ...envOrigins,
+    'https://tickecting-wkho.netlify.app',
     'https://tickecting-7ir3.netlify.app',
     'http://localhost:3000',
     'https://localhost',

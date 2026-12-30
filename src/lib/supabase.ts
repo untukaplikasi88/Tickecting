@@ -74,12 +74,17 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
     };
   }
 
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 3500);
+
   try {
     const client = getSupabaseClient();
     const { error, status } = await client
       .from('roles')
       .select('id')
       .limit(1);
+
+    window.clearTimeout(timer);
 
     if (!error) {
       return {
@@ -126,6 +131,7 @@ export async function checkSupabaseHealth(): Promise<HealthCheckResult> {
       detail: `Respon Supabase (${status || code}): ${msg || 'Tidak diketahui'}`,
     };
   } catch (err) {
+    window.clearTimeout(timer);
     const message = err instanceof Error ? err.message : 'Koneksi gagal';
     return {
       reachable: false,

@@ -822,7 +822,10 @@ export const SettingsView: React.FC = () => {
           </section>
 
           {/* Audit Log Aksi Admin */}
-          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
+          <section
+            id="audit-log-panel"
+            className="scroll-mt-20 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden"
+          >
             <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
                 <History className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />

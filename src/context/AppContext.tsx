@@ -39,6 +39,11 @@ import {
   readOfflineQueue,
   removeOfflineAction,
 } from '../lib/offlineQueue';
+import {
+  buildAssetDetailPath,
+  extractAssetCodeFromInput,
+  parseRouteAssetCodeFromLocation,
+} from '../lib/assetUrl';
 import type {
   AppModule,
   Asset,
@@ -70,11 +75,13 @@ export type NavTab =
   | 'reports'
   | 'assets'
   | 'scan_asset'
+  | 'asset_detail'
   | 'asset_reports'
   | 'master_data'
   | 'history'
   | 'users'
   | 'roles'
+  | 'shift_schedule'
   | 'settings';
 
 export interface ToastMessage {
@@ -178,6 +185,9 @@ export interface AppContextValue {
   updateAppName: (nextName: string) => Promise<{ ok: boolean; message: string }>;
   activeTab: NavTab;
   setActiveTab: (tab: NavTab) => void;
+  routeAssetCode: string | null;
+  openAssetRoute: (code: string) => void;
+  clearAssetRoute: () => void;
   theme: 'light' | 'dark';
   toggleTheme: () => void;
   reducedMotion: boolean;
@@ -317,7 +327,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [passwordChangeForced, setPasswordChangeForced] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<NavTab>('home');
+  const [routeAssetCode, setRouteAssetCode] = useState<string | null>(() =>
+    parseRouteAssetCodeFromLocation()
+  );
+  const [activeTab, setActiveTabState] = useState<NavTab>(() =>
+    parseRouteAssetCodeFromLocation() ? 'asset_detail' : 'home'
+  );
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
   const [appName, setAppName] = useState<string>(() => {
     try {
@@ -945,6 +960,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setConnectionMode('supabase');
           setSimulatedRoleId(null);
           await loadSupabaseData(data.user.id);
+          const pendingAsset = routeAssetCode || parseRouteAssetCodeFromLocation();
+          if (pendingAsset) {
+            setRouteAssetCode(pendingAsset);
+            setActiveTabState('asset_detail');
+          }
           pushToast('success', 'Berhasil masuk ke IT Ops Log.');
           return { ok: true, message: 'Berhasil login.' };
         }
@@ -953,7 +973,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, message: mapAuthErrorMessage(err, 'login') };
       }
     },
-    [loadSupabaseData, pushToast, supabaseSchemaReady]
+    [loadSupabaseData, pushToast, routeAssetCode, supabaseSchemaReady]
   );
 
   const registerWithSupabase = useCallback(
@@ -1002,12 +1022,64 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         loadedProfiles.find((p) => p.role_id === targetRole?.id) || loadedProfiles[0];
       if (matchedProfile) {
         setCurrentUser(matchedProfile);
-        setActiveTab('home');
+        setActiveTabState(routeAssetCode ? 'asset_detail' : 'home');
         pushToast('info', `Masuk Mode Demo / Offline sebagai ${targetRole?.name || 'Admin IT'}.`);
       }
     },
-    [loadDemoData, pushToast]
+    [loadDemoData, pushToast, routeAssetCode]
   );
+
+  const clearAssetRoute = useCallback(() => {
+    setRouteAssetCode(null);
+    if (typeof window !== 'undefined' && /^\/asset\//i.test(window.location.pathname)) {
+      window.history.replaceState({}, '', '/');
+    }
+  }, []);
+
+  const setActiveTab = useCallback((tab: NavTab) => {
+    setActiveTabState(tab);
+    if (tab !== 'asset_detail') {
+      setRouteAssetCode(null);
+      if (
+        typeof window !== 'undefined' &&
+        (/^\/asset\//i.test(window.location.pathname) ||
+          window.location.search.includes('asset=') ||
+          window.location.search.includes('returnTo=') ||
+          window.location.hash.includes('/asset/'))
+      ) {
+        window.history.replaceState({}, '', '/');
+      }
+    }
+  }, []);
+
+  const openAssetRoute = useCallback((code: string) => {
+    const cleaned = extractAssetCodeFromInput(code);
+    if (!cleaned) return;
+    setRouteAssetCode(cleaned);
+    setActiveTabState('asset_detail');
+    if (typeof window !== 'undefined') {
+      const targetPath = buildAssetDetailPath(cleaned);
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ assetCode: cleaned }, '', targetPath);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onPopState = () => {
+      const code = parseRouteAssetCodeFromLocation();
+      if (code) {
+        setRouteAssetCode(code);
+        setActiveTabState('asset_detail');
+      } else {
+        setRouteAssetCode(null);
+        setActiveTabState((prev) => (prev === 'asset_detail' ? 'home' : prev));
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   const logout = useCallback(async () => {
     if (connectionMode === 'supabase') {
@@ -1021,8 +1093,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setPasswordChangeForced(false);
     setPasswordRecoveryActive(false);
     setSimulatedRoleId(null);
-    setActiveTab('home');
-  }, [connectionMode]);
+    if (!routeAssetCode) {
+      setActiveTabState('home');
+    }
+  }, [connectionMode, routeAssetCode]);
 
   // Effective role (supports "Simulasi Ganti Role")
   const effectiveRole = useMemo(() => {
@@ -1049,6 +1123,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (module === 'master_data' || module === 'users' || module === 'roles' || module === 'settings') {
           return slug === 'admin_it';
         }
+        if (module === 'shift_schedule') {
+          return Boolean(currentUser);
+        }
         return false;
       }
       switch (action) {
@@ -1072,6 +1149,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Automatically redirect back to home launcher if current module becomes forbidden after role switch
   useEffect(() => {
     if (!currentUser || activeTab === 'home') return;
+    if (activeTab === 'asset_detail') {
+      if (!can('assets', 'view') && !can('scan_asset', 'view')) {
+        setActiveTab('home');
+      }
+      return;
+    }
     if (activeTab === 'history' || activeTab === 'reports') {
       if (!can('tickets', 'view') && !can('dashboard', 'view') && !can('dashboard', 'export')) {
         setActiveTab('home');
@@ -1081,7 +1164,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!can(activeTab, 'view')) {
       setActiveTab('home');
     }
-  }, [activeTab, can, currentUser]);
+  }, [activeTab, can, currentUser, setActiveTab]);
 
   // Merge attachments onto tickets for easy UI reading
   const ticketsWithAttachments = useMemo(() => {
@@ -2557,7 +2640,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const findAssetByCode = useCallback(
     (rawCode: string): Asset | undefined => {
-      const code = rawCode.trim().toUpperCase();
+      const extracted = extractAssetCodeFromInput(rawCode);
+      const code = extracted.trim().toUpperCase();
       if (!code) return undefined;
       return assets.find(
         (a) =>
@@ -2963,6 +3047,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isRefreshing,
     activeTab,
     setActiveTab,
+    routeAssetCode,
+    openAssetRoute,
+    clearAssetRoute,
     appName,
     updateAppName,
     theme,

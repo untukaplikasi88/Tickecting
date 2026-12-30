@@ -17,6 +17,7 @@ import { useApp } from '../context/AppContext';
 import { getConditionTextClass, resolveAssetDisplayPhoto } from '../lib/assetPresets';
 import { formatDateTimeID } from '../lib/exportUtils';
 import { ASSET_CONDITIONS, type Asset, type AssetCondition } from '../types';
+import { extractAssetCodeFromInput } from '../lib/assetUrl';
 import {
   AssetQRLabelModal,
   AssetQRPreview,
@@ -107,7 +108,7 @@ export const ScanAssetView: React.FC<ScanAssetViewProps> = ({
 
   const handleLookupCode = useCallback(
     (rawCode: string, fromCamera = false) => {
-      const cleaned = rawCode.trim();
+      const cleaned = extractAssetCodeFromInput(rawCode);
       if (!cleaned) return;
       setLastScannedCode(cleaned);
       setManualCode(cleaned);
@@ -535,7 +536,7 @@ export const ScanAssetView: React.FC<ScanAssetViewProps> = ({
                     {
                       id: `scan-qr-${matchedAsset.id}`,
                       url,
-                      file_name: `${matchedAsset.asset_code} · S/N: ${getAssetQRValue(matchedAsset)}`,
+                      file_name: `${matchedAsset.asset_code}${matchedAsset.serial_number ? ` · S/N: ${matchedAsset.serial_number}` : ''}`,
                       attachment_type: 'Label QR',
                     },
                   ]);
@@ -543,7 +544,7 @@ export const ScanAssetView: React.FC<ScanAssetViewProps> = ({
                 }}
               />
               <div className="col-span-2 text-center font-mono text-[10px] text-slate-500 dark:text-slate-400 truncate">
-                QR S/N: {getAssetQRValue(matchedAsset)}
+                {matchedAsset.asset_code} · S/N: {matchedAsset.serial_number || '-'}
               </div>
             </div>
 

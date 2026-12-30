@@ -184,12 +184,11 @@ export const AssetReportsView: React.FC<AssetReportsViewProps> = () => {
   };
 
   const openQRLightbox = (asset: Asset, dataUrl: string) => {
-    const qrValue = getAssetQRValue(asset);
     setLightboxItems([
       {
         id: `qr-${asset.id}`,
         url: dataUrl,
-        file_name: `${asset.asset_code} · S/N: ${qrValue}`,
+        file_name: `${asset.asset_code}${asset.serial_number ? ` · S/N: ${asset.serial_number}` : ''}`,
         attachment_type: 'Label QR',
       },
     ]);

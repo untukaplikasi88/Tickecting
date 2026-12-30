@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppShell } from './components/AppShell';
 import { AssetReportsView } from './components/AssetReportsView';
+import { AssetScannedDetailView } from './components/AssetScannedDetailView';
 import { AssetsView } from './components/AssetsView';
 import { DashboardView } from './components/DashboardView';
 import { HistoryView } from './components/HistoryView';
@@ -14,6 +15,7 @@ import { ReportsView } from './components/ReportsView';
 import { RolesView } from './components/RolesView';
 import { ScanAssetView } from './components/ScanAssetView';
 import { SettingsView } from './components/SettingsView';
+import { ShiftScheduleView } from './components/ShiftScheduleView';
 import { TicketDetailDrawer } from './components/TicketDetailDrawer';
 import { TicketsView } from './components/TicketsView';
 import { ToastContainer } from './components/ToastContainer';
@@ -22,7 +24,7 @@ import { subscribeAndroidBackButton } from './lib/nativeBridge';
 import type { Asset, TicketPriority } from './types';
 
 const WorkspaceContent: React.FC = () => {
-  const { appName, isInitializing, currentUser, activeTab, setActiveTab, can } = useApp();
+  const { appName, isInitializing, currentUser, activeTab, setActiveTab, routeAssetCode, can } = useApp();
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [quickLogPriority, setQuickLogPriority] = useState<TicketPriority>('Sedang');
   const [quickLogAsset, setQuickLogAsset] = useState<Asset | null>(null);
@@ -162,6 +164,19 @@ const WorkspaceContent: React.FC = () => {
             ) : (
               renderUnauthorized('Scan Aset')
             ))}
+          {activeTab === 'asset_detail' &&
+            (can('assets', 'view') || can('scan_asset', 'view') ? (
+              <AssetScannedDetailView
+                assetCode={routeAssetCode || ''}
+                onReportAssetIssue={handleReportAssetIssue}
+                onSelectTicket={(id) => setSelectedTicketId(id)}
+                onOpenScanner={() => setActiveTab('scan_asset')}
+                onOpenAssets={() => setActiveTab('assets')}
+                onBackHome={() => setActiveTab('home')}
+              />
+            ) : (
+              renderUnauthorized('Detail Aset')
+            ))}
           {activeTab === 'master_data' &&
             (can('master_data', 'view') ? <MasterDataView /> : renderUnauthorized('Master Data'))}
           {activeTab === 'history' &&
@@ -174,6 +189,8 @@ const WorkspaceContent: React.FC = () => {
             (can('users', 'view') ? <UsersView /> : renderUnauthorized('Manajemen User'))}
           {activeTab === 'roles' &&
             (can('roles', 'view') ? <RolesView /> : renderUnauthorized('Hak Akses / Role'))}
+          {activeTab === 'shift_schedule' &&
+            (currentUser ? <ShiftScheduleView /> : renderUnauthorized('Jadwal Dinas'))}
           {activeTab === 'settings' && <SettingsView />}
         </AppShell>
       )}

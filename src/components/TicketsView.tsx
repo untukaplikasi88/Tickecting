@@ -412,7 +412,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                 <div
                   key={t.id}
                   onClick={() => onSelectTicket(t.id)}
-                  className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5 active:bg-slate-50 dark:active:bg-slate-800/70 transition-colors cursor-pointer"
+                  className="itops-hover-lift rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-2.5 active:scale-[0.985] active:bg-slate-50 dark:active:bg-slate-800/70 transition-all cursor-pointer"
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 min-w-0 text-slate-500 dark:text-slate-400">
