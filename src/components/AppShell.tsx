@@ -142,7 +142,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
 
       {/* Content Viewport wrapped in Pull to Refresh */}
       <PullToRefresh>
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-[calc(env(safe-area-inset-bottom)+7.5rem)] lg:pb-28">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-[calc(env(safe-area-inset-bottom)+7.5rem)] md:pb-16">
           {!isOnline && (
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
               <WifiOff className="w-4 h-4 shrink-0" />
