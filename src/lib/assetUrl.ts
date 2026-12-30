@@ -1,7 +1,7 @@
 import type { Asset } from '../types';
 import { PRESET_PREFIX } from './assetPresets';
 
-const FALLBACK_ORIGIN = 'https://tickecting-wkho.netlify.app';
+const FALLBACK_ORIGIN = 'https://tickecting.vercel.app';
 
 export function getAppOrigin(): string {
   if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_APP_URL) {
@@ -11,17 +11,13 @@ export function getAppOrigin(): string {
   return FALLBACK_ORIGIN;
 }
 
-/**
- * Generates the canonical QR payload URL for an asset:
- *   `${window.location.origin}/asset/${encodeURIComponent(assetCode)}`
- * Falls back to serial_number if asset_code is not yet filled in draft form.
- */
 export function buildAssetDetailUrl(
   asset: Pick<Asset, 'asset_code' | 'serial_number'>
 ): string {
   const code = (asset.asset_code || '').trim() || (asset.serial_number || '').trim();
   if (!code) return '';
-  return `${getAppOrigin()}/asset/${encodeURIComponent(code)}`;
+  const origin = getAppOrigin().replace(/\/+$/, '');
+  return `${origin}/asset/${encodeURIComponent(code)}`;
 }
 
 export function buildAssetDetailPath(code: string): string {
