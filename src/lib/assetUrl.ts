@@ -1,11 +1,12 @@
 import type { Asset } from '../types';
 import { PRESET_PREFIX } from './assetPresets';
 
-const FALLBACK_ORIGIN = 'https://tickecting-7ir3.netlify.app';
+const FALLBACK_ORIGIN = 'https://tickecting-wkho.netlify.app';
 
 export function getAppOrigin(): string {
-  if (typeof window !== 'undefined' && window.location?.origin) {
-    return window.location.origin;
+  if (typeof import.meta !== 'undefined' && import.meta.env?.VITE_APP_URL) {
+    const envUrl = String(import.meta.env.VITE_APP_URL).trim();
+    if (envUrl) return envUrl.replace(/\/+$/, '');
   }
   return FALLBACK_ORIGIN;
 }
