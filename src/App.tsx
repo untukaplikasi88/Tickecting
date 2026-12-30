@@ -8,7 +8,7 @@ import { HistoryView } from './components/HistoryView';
 import { HomeLauncherView } from './components/HomeLauncherView';
 import { LoginView } from './components/LoginView';
 import { MasterDataView } from './components/MasterDataView';
-import { PasswordRecoveryModal } from './components/MotionPrimitives';
+import { DesktopCursorRing, PasswordRecoveryModal } from './components/MotionPrimitives';
 import { QuickLogModal } from './components/QuickLogModal';
 import { ReportsView } from './components/ReportsView';
 import { RolesView } from './components/RolesView';
@@ -193,6 +193,7 @@ const WorkspaceContent: React.FC = () => {
       />
       <PasswordRecoveryModal />
       <ToastContainer />
+      <DesktopCursorRing />
     </>
   );
 };

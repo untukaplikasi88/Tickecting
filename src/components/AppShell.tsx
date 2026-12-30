@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Moon, Plus, Sun, WifiOff } from 'lucide-react';
+import { ArrowLeft, Moon, Plus, RefreshCw, Sun, WifiOff } from 'lucide-react';
 import { useApp, type NavTab } from '../context/AppContext';
 import { FloatingActionButton, MobileBottomNav } from './AppNavigation';
 import { BackToTopButton, PullToRefresh } from './MotionPrimitives';
@@ -27,8 +27,21 @@ const PAGE_TITLES: Record<NavTab, string> = {
 };
 
 export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) => {
-  const { appName, effectiveRole, isOnline, activeTab, setActiveTab, can, theme, toggleTheme } = useApp();
+  const {
+    appName,
+    effectiveRole,
+    isOnline,
+    isRefreshing,
+    realtimeStatus,
+    offlineQueueCount,
+    activeTab,
+    setActiveTab,
+    can,
+    theme,
+    toggleTheme,
+  } = useApp();
   const [scrolled, setScrolled] = useState(false);
+  const isSyncing = isOnline && (isRefreshing || realtimeStatus === 'connecting');
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 12);
@@ -75,6 +88,35 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
+            <span
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap ${
+                !isOnline
+                  ? 'border-amber-300/50 bg-amber-500/20 text-amber-100'
+                  : isSyncing
+                  ? 'border-sky-300/50 bg-sky-500/20 text-sky-100'
+                  : 'border-emerald-300/40 bg-emerald-500/20 text-emerald-100'
+              }`}
+            >
+              {isSyncing ? (
+                <RefreshCw className="w-3 h-3 animate-spin" />
+              ) : (
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    !isOnline ? 'bg-amber-300' : 'bg-emerald-300'
+                  }`}
+                />
+              )}
+              <span>
+                {!isOnline
+                  ? offlineQueueCount > 0
+                    ? `Offline (${offlineQueueCount})`
+                    : 'Offline'
+                  : isSyncing
+                  ? 'Syncing'
+                  : 'Online'}
+              </span>
+            </span>
+
             <button
               type="button"
               onClick={toggleTheme}
@@ -101,7 +143,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
 
       {/* Content Viewport wrapped in Pull to Refresh */}
       <PullToRefresh>
-        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-[calc(env(safe-area-inset-bottom)+5.5rem)] lg:pb-24">
+        <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 py-5 sm:py-6 pb-[calc(env(safe-area-inset-bottom)+6rem)] lg:pb-24">
           {!isOnline && (
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
               <WifiOff className="w-4 h-4 shrink-0" />

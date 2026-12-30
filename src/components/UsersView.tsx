@@ -705,7 +705,7 @@ export const UsersView: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="overflow-y-auto p-5 pb-20 sm:pb-6 space-y-3.5">
+            <form onSubmit={handleSubmit} className="overflow-y-auto p-5 pb-[calc(env(safe-area-inset-bottom)+6rem)] sm:pb-6 space-y-3.5">
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Nama Lengkap *

@@ -42,6 +42,8 @@ import { FloatingActionButton, MobileBottomNav } from './AppNavigation';
 import {
   BackToTopButton,
   PullToRefresh,
+  ScrollReveal,
+  SpotlightTiltCard,
 } from './MotionPrimitives';
 
 interface HomeLauncherViewProps {
@@ -72,6 +74,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
     realtimeStatus,
     offlineQueueCount,
     isOnline,
+    isRefreshing,
     tickets,
     history,
     attachments,
@@ -83,6 +86,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
     buildBackupPayload,
     pushToast,
   } = useApp();
+  const isSyncing = isOnline && (isRefreshing || realtimeStatus === 'connecting');
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -293,7 +297,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
 
   return (
     <PullToRefresh>
-    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-28 lg:pb-12">
+    <div className="min-h-screen bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 pb-[calc(env(safe-area-inset-bottom)+6rem)] lg:pb-16">
       {/* 1. Truly Sticky Branded Top Header */}
       <header
         className={`sticky top-0 z-30 pt-safe text-white transition-all duration-200 ${
@@ -315,17 +319,19 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                 </span>
                 <span
                   className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border whitespace-nowrap shrink-0 ${
-                    isOnline
-                      ? 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100'
-                      : 'bg-amber-500/25 border-amber-300/40 text-amber-100'
+                    !isOnline
+                      ? 'bg-amber-500/25 border-amber-300/40 text-amber-100'
+                      : isSyncing
+                      ? 'bg-sky-500/25 border-sky-300/40 text-sky-100'
+                      : 'bg-emerald-500/20 border-emerald-300/40 text-emerald-100'
                   }`}
                 >
                   <span
                     className={`w-1.5 h-1.5 rounded-full ${
-                      isOnline ? 'bg-emerald-300' : 'bg-amber-300'
+                      !isOnline ? 'bg-amber-300' : isSyncing ? 'bg-sky-300' : 'bg-emerald-300'
                     }`}
                   />
-                  {isOnline ? 'Online' : 'Offline'}
+                  {!isOnline ? 'Offline' : isSyncing ? 'Syncing' : 'Online'}
                 </span>
               </div>
               <p className="text-[11px] sm:text-xs text-blue-100/90 dark:text-slate-300 truncate">
@@ -569,7 +575,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
         <section aria-label="Informasi operasional">
           <div className="itops-snap-strip flex overflow-x-auto snap-x snap-mandatory gap-3 pb-1 md:grid md:grid-cols-2 md:gap-4 md:overflow-visible">
             {/* Banner 1: High Priority Queue */}
-            <div className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-rose-600 via-red-600 to-amber-600 dark:from-rose-900 dark:via-red-900 dark:to-amber-900 text-white p-5 flex flex-col justify-between gap-4 shadow-sm hover:-translate-y-0.5 transition-all">
+            <SpotlightTiltCard className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-rose-600 via-red-600 to-amber-600 dark:from-rose-900 dark:via-red-900 dark:to-amber-900 text-white p-5 flex flex-col justify-between gap-4 shadow-sm itops-hover-lift">
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-rose-100">
                   Prioritas Operasional
@@ -595,10 +601,10 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   <ArrowRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-            </div>
+            </SpotlightTiltCard>
 
             {/* Banner 2: Daily Recap & WA Screenshot Tips */}
-            <div className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-800 dark:from-slate-800 dark:via-blue-950 dark:to-teal-950 text-white p-5 flex flex-col justify-between gap-4 shadow-sm hover:-translate-y-0.5 transition-all">
+            <SpotlightTiltCard className="snap-start shrink-0 w-[88%] sm:w-[70%] md:w-auto rounded-2xl bg-gradient-to-br from-slate-900 via-blue-900 to-teal-800 dark:from-slate-800 dark:via-blue-950 dark:to-teal-950 text-white p-5 flex flex-col justify-between gap-4 shadow-sm itops-hover-lift">
               <div className="space-y-1.5">
                 <div className="text-[11px] font-semibold text-sky-200">
                   Tips Rekap Harian
@@ -631,7 +637,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   </button>
                 )}
               </div>
-            </div>
+            </SpotlightTiltCard>
           </div>
           <p className="mt-1.5 text-center text-[10px] text-slate-400 md:hidden">
             Geser kartu ke samping untuk info lainnya
@@ -639,6 +645,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
         </section>
 
         {/* 5. Bottom Section: 2 Compact Cards Side-by-Side */}
+        <ScrollReveal>
         <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Card A: Antrean Terdekat */}
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
@@ -765,8 +772,10 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
             )}
           </div>
         </section>
+        </ScrollReveal>
 
         {/* Full-Width List: Update Operasional / Catatan Shift */}
+        <ScrollReveal>
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
           <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
             <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
@@ -829,6 +838,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
             </ul>
           )}
         </section>
+        </ScrollReveal>
       </main>
 
       {/* Export Laporan Modal */}

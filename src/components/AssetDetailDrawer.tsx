@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Check,
+  Copy,
   Edit3,
   Image as ImageIcon,
   QrCode,
@@ -37,11 +39,23 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   onReportIssue,
   onSelectTicket,
 }) => {
-  const { assets, assetHistory, tickets, can, changeAssetCondition, deleteAsset } = useApp();
+  const { assets, assetHistory, tickets, can, changeAssetCondition, deleteAsset, pushToast } = useApp();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [copiedField, setCopiedField] = useState<'code' | 'sn' | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [customLightboxItems, setCustomLightboxItems] = useState<LightboxItem[] | null>(null);
   const [customLightboxIdx, setCustomLightboxIdx] = useState<number | null>(null);
+
+  const handleCopyValue = async (val: string, label: string, field: 'code' | 'sn') => {
+    try {
+      await navigator.clipboard.writeText(val);
+      setCopiedField(field);
+      pushToast('success', `${label} (${val}) disalin.`);
+      window.setTimeout(() => setCopiedField(null), 1600);
+    } catch {
+      pushToast('error', `Gagal menyalin ${label}.`);
+    }
+  };
 
   useEffect(() => {
     if (!assetId) return;
@@ -125,6 +139,16 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
                 {asset.asset_code}
               </span>
+              <button
+                type="button"
+                onClick={() => void handleCopyValue(asset.asset_code, 'Kode Aset', 'code')}
+                aria-label="Salin kode aset"
+                title="Salin kode aset"
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+              >
+                {copiedField === 'code' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                <span>{copiedField === 'code' ? 'Tersalin' : 'Salin'}</span>
+              </button>
               <span aria-hidden="true">·</span>
               <span>{asset.category}</span>
               <span aria-hidden="true">·</span>
@@ -269,8 +293,20 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               <dl className="grid grid-cols-2 gap-x-3 gap-y-2.5 text-xs">
                 <div>
                   <dt className="text-slate-500 dark:text-slate-400">Serial Number (S/N)</dt>
-                  <dd className="mt-0.5 font-mono font-medium text-slate-900 dark:text-slate-100 break-all">
-                    {asset.serial_number || '-'}
+                  <dd className="mt-0.5 flex flex-wrap items-center gap-1.5 font-mono font-medium text-slate-900 dark:text-slate-100 break-all">
+                    <span>{asset.serial_number || '-'}</span>
+                    {asset.serial_number && (
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyValue(asset.serial_number, 'Serial Number', 'sn')}
+                        aria-label="Salin serial number"
+                        title="Salin serial number"
+                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-sans font-semibold text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/50 cursor-pointer"
+                      >
+                        {copiedField === 'sn' ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                        <span>{copiedField === 'sn' ? 'Tersalin' : 'Salin'}</span>
+                      </button>
+                    )}
                   </dd>
                 </div>
                 <div>

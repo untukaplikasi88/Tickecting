@@ -33,6 +33,7 @@ import {
   SUPABASE_ASSETS_SQL_MIGRATION,
   SUPABASE_MASTER_DATA_SQL_MIGRATION,
   SUPABASE_REALTIME_HARDENING_SQL_MIGRATION,
+  SUPABASE_SETTINGS_AUDIT_SQL_MIGRATION,
   SUPABASE_SQL_MIGRATION,
   SUPABASE_USERNAME_AUTH_SQL_MIGRATION,
 } from '../lib/sqlMigrationText';
@@ -134,7 +135,7 @@ export const SettingsView: React.FC = () => {
   // SQL viewer state (Admin only)
   const [copiedSQL, setCopiedSQL] = useState(false);
   const [showSQL, setShowSQL] = useState(false);
-  const [sqlTab, setSqlTab] = useState<'001' | '002' | '003' | '004' | '005'>('005');
+  const [sqlTab, setSqlTab] = useState<'001' | '002' | '003' | '004' | '005' | '006'>('006');
   const restoreRef = useRef<HTMLInputElement>(null);
 
   // Audit log filter / clear confirmation
@@ -237,7 +238,9 @@ export const SettingsView: React.FC = () => {
   };
 
   const activeSqlText =
-    sqlTab === '005'
+    sqlTab === '006'
+      ? SUPABASE_SETTINGS_AUDIT_SQL_MIGRATION
+      : sqlTab === '005'
       ? SUPABASE_USERNAME_AUTH_SQL_MIGRATION
       : sqlTab === '004'
       ? SUPABASE_MASTER_DATA_SQL_MIGRATION
@@ -247,7 +250,9 @@ export const SettingsView: React.FC = () => {
       ? SUPABASE_ASSETS_SQL_MIGRATION
       : SUPABASE_SQL_MIGRATION;
   const activeSqlFilename =
-    sqlTab === '005'
+    sqlTab === '006'
+      ? '006_app_settings_and_audit_logs.sql'
+      : sqlTab === '005'
       ? '005_username_auth_and_password_reset.sql'
       : sqlTab === '004'
       ? '004_master_data_categories_divisions.sql'
@@ -319,7 +324,7 @@ export const SettingsView: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5 max-w-4xl pb-[calc(env(safe-area-inset-bottom)+5.5rem)]">
+    <div className="space-y-5 max-w-4xl pb-[calc(env(safe-area-inset-bottom)+6rem)]">
       {/* Compact Role Indicator Header */}
       {isAdmin && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 dark:border-blue-900/70 bg-blue-50/70 dark:bg-blue-950/30 px-4 py-2.5 text-xs text-blue-900 dark:text-blue-200">
@@ -1037,7 +1042,18 @@ export const SettingsView: React.FC = () => {
                     : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                Migrasi 005 · Username Auth (Baru)
+                Migrasi 005 · Username Auth
+              </button>
+              <button
+                type="button"
+                onClick={() => setSqlTab('006')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  sqlTab === '006'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                Migrasi 006 · Settings &amp; Audit (Baru)
               </button>
             </div>
 

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Eye, EyeOff, KeyRound, Loader2, RefreshCw, X } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 
-/** Bottom Sheet Drawer (mobile-ergonomic, no backdrop click close, locked while saving) */
+/** Bottom Sheet Drawer (mobile-ergonomic, swipe-to-dismiss ONLY when !locked, no backdrop click close) */
 export const BottomSheet: React.FC<{
   open: boolean;
   title: string;
@@ -11,8 +11,15 @@ export const BottomSheet: React.FC<{
   onClose: () => void;
   children: React.ReactNode;
 }> = ({ open, title, subtitle, locked = false, onClose, children }) => {
+  const { reducedMotion } = useApp();
+  const [dragY, setDragY] = useState(0);
+  const startYRef = useRef<number | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setDragY(0);
+      return;
+    }
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !locked) onClose();
     };
@@ -22,6 +29,26 @@ export const BottomSheet: React.FC<{
 
   if (!open) return null;
 
+  const handleDragStart = (e: React.TouchEvent) => {
+    if (locked) return;
+    startYRef.current = e.touches[0].clientY;
+  };
+  const handleDragMove = (e: React.TouchEvent) => {
+    if (locked || startYRef.current === null) return;
+    const delta = e.touches[0].clientY - startYRef.current;
+    setDragY(delta > 0 ? Math.min(240, delta) : 0);
+  };
+  const handleDragEnd = () => {
+    if (locked || startYRef.current === null) return;
+    startYRef.current = null;
+    if (dragY > 88) {
+      setDragY(0);
+      onClose();
+    } else {
+      setDragY(0);
+    }
+  };
+
   return (
     <div
       role="dialog"
@@ -29,8 +56,20 @@ export const BottomSheet: React.FC<{
       aria-label={title}
       className="fixed inset-0 z-[70] flex items-end justify-center bg-slate-950/60 backdrop-blur-xs print:hidden"
     >
-      <div className="w-full max-w-lg max-h-[86vh] flex flex-col rounded-t-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden itops-sheet-enter pb-safe">
-        <div className="pt-3 pb-2.5 px-5 border-b border-slate-100 dark:border-slate-800 select-none">
+      <div
+        className="w-full max-w-lg max-h-[86vh] flex flex-col rounded-t-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 shadow-2xl overflow-hidden itops-sheet-enter pb-safe"
+        style={
+          !locked && dragY > 0 && !reducedMotion
+            ? { transform: `translateY(${dragY}px)`, transition: 'none' }
+            : undefined
+        }
+      >
+        <div
+          onTouchStart={handleDragStart}
+          onTouchMove={handleDragMove}
+          onTouchEnd={handleDragEnd}
+          className="pt-3 pb-2.5 px-5 border-b border-slate-100 dark:border-slate-800 select-none touch-none"
+        >
           <div className="mx-auto w-10 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mb-3" />
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
@@ -59,6 +98,109 @@ export const BottomSheet: React.FC<{
       </div>
     </div>
   );
+};
+
+function canUseFinePointer(): boolean {
+  if (typeof window === 'undefined' || !window.matchMedia) return false;
+  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
+}
+
+/** Spotlight + subtle 3D Tilt wrapper (desktop fine pointer only; no-op on touch/reduced-motion) */
+export const SpotlightTiltCard: React.FC<{
+  className?: string;
+  children: React.ReactNode;
+}> = ({ className = '', children }) => {
+  const { reducedMotion } = useApp();
+  const ref = useRef<HTMLDivElement>(null);
+
+  const handleMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (reducedMotion || !canUseFinePointer() || !ref.current) return;
+    const rect = ref.current.getBoundingClientRect();
+    const x = e.clientX - rect.left;
+    const y = e.clientY - rect.top;
+    const rx = ((y / rect.height) - 0.5) * -3.5;
+    const ry = ((x / rect.width) - 0.5) * 3.5;
+    ref.current.style.setProperty('--spot-x', `${x}px`);
+    ref.current.style.setProperty('--spot-y', `${y}px`);
+    ref.current.style.transform = `perspective(900px) rotateX(${rx.toFixed(2)}deg) rotateY(${ry.toFixed(2)}deg)`;
+  };
+
+  const handleLeave = () => {
+    if (!ref.current) return;
+    ref.current.style.transform = '';
+  };
+
+  return (
+    <div
+      ref={ref}
+      onMouseMove={handleMove}
+      onMouseLeave={handleLeave}
+      className={`itops-spotlight-card itops-tilt-card ${className}`}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** IntersectionObserver-based Scroll Reveal (instant visible on reduced motion / print) */
+export const ScrollReveal: React.FC<{
+  className?: string;
+  children: React.ReactNode;
+}> = ({ className = '', children }) => {
+  const { reducedMotion } = useApp();
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(reducedMotion);
+
+  useEffect(() => {
+    if (reducedMotion) {
+      setVisible(true);
+      return;
+    }
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === 'undefined') {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisible(true);
+          observer.disconnect();
+        }
+      },
+      { threshold: 0.08 }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [reducedMotion]);
+
+  return (
+    <div
+      ref={ref}
+      className={`itops-reveal ${visible ? 'is-visible' : ''} ${className}`}
+    >
+      {children}
+    </div>
+  );
+};
+
+/** Subtle desktop-only custom pointer ring (auto-disabled on touch, reduced motion, and print) */
+export const DesktopCursorRing: React.FC = () => {
+  const { reducedMotion } = useApp();
+  const ringRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (reducedMotion || !canUseFinePointer()) return;
+    const onMove = (e: MouseEvent) => {
+      if (!ringRef.current) return;
+      ringRef.current.style.transform = `translate3d(${e.clientX - 12}px, ${e.clientY - 12}px, 0)`;
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => window.removeEventListener('mousemove', onMove);
+  }, [reducedMotion]);
+
+  if (reducedMotion) return null;
+  return <div ref={ringRef} aria-hidden="true" className="itops-cursor-ring" />;
 };
 
 /** Pull to Refresh wrapper (triggers Supabase resync when pulled down at top of page) */

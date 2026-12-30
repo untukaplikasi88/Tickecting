@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
+  Copy,
   Database,
   Loader2,
   Plus,
@@ -483,20 +484,39 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                   )}
 
                   <div
-                    className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2"
+                    className="mt-auto pt-3 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2"
                     onClick={(e) => e.stopPropagation()}
                   >
                     <span className="text-[11px] font-mono tabular-nums text-slate-500 dark:text-slate-400">
                       {tCount} riwayat tiket
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => setQrAsset(asset)}
-                      className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    >
-                      <QrCode className="w-3.5 h-3.5" />
-                      <span>Label QR</span>
-                    </button>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const txt = asset.serial_number || asset.asset_code;
+                          try {
+                            await navigator.clipboard.writeText(txt);
+                            pushToast('success', `${asset.serial_number ? 'S/N' : 'Kode Aset'} (${txt}) disalin.`);
+                          } catch {
+                            pushToast('error', 'Gagal menyalin ke clipboard.');
+                          }
+                        }}
+                        aria-label={`Salin ${asset.serial_number ? 'S/N' : 'kode'} ${asset.asset_code}`}
+                        title={asset.serial_number ? `Salin S/N: ${asset.serial_number}` : `Salin Kode: ${asset.asset_code}`}
+                        className="min-h-[34px] min-w-[34px] inline-flex items-center justify-center rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setQrAsset(asset)}
+                        className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      >
+                        <QrCode className="w-3.5 h-3.5" />
+                        <span>Label QR</span>
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>

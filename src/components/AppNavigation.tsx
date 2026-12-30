@@ -104,13 +104,34 @@ export const MobileBottomNav: React.FC = () => {
 export const FloatingActionButton: React.FC<{
   onOpenQuickLog: (priority?: TicketPriority) => void;
 }> = ({ onOpenQuickLog }) => {
-  const { can, setActiveTab, activeTab } = useApp();
+  const { can, setActiveTab, activeTab, reducedMotion } = useApp();
   const [sheetOpen, setSheetOpen] = useState(false);
+  const fabRef = React.useRef<HTMLButtonElement>(null);
 
   const canQuickLog = can('quick_log', 'create');
   const canScan = can('scan_asset', 'view');
 
   if ((!canQuickLog && !canScan) || activeTab === 'scan_asset') return null;
+
+  const handleMagneticMove = (e: React.MouseEvent<HTMLButtonElement>) => {
+    if (
+      reducedMotion ||
+      typeof window === 'undefined' ||
+      !window.matchMedia('(hover: hover) and (pointer: fine)').matches ||
+      !fabRef.current
+    ) {
+      return;
+    }
+    const rect = fabRef.current.getBoundingClientRect();
+    const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.16;
+    const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.16;
+    fabRef.current.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+  };
+
+  const handleMagneticLeave = () => {
+    if (!fabRef.current) return;
+    fabRef.current.style.transform = '';
+  };
 
   const handlePrimaryClick = () => {
     if (canQuickLog && canScan) {
@@ -125,11 +146,14 @@ export const FloatingActionButton: React.FC<{
   return (
     <>
       <button
+        ref={fabRef}
         type="button"
+        onMouseMove={handleMagneticMove}
+        onMouseLeave={handleMagneticLeave}
         onClick={handlePrimaryClick}
         aria-label="Aksi cepat IT Ops Log"
         title="Catat Cepat / Scan Aset"
-        className="itops-fab fixed right-4 lg:right-6 bottom-[82px] lg:bottom-6 z-40 h-14 px-4 lg:px-5 rounded-full bg-blue-600 hover:bg-blue-700 hover:-translate-y-0.5 active:scale-95 text-white shadow-lg shadow-blue-600/30 inline-flex items-center gap-2 font-semibold text-sm transition-all cursor-pointer print:hidden"
+        className="itops-fab itops-magnetic fixed right-4 lg:right-6 bottom-[82px] lg:bottom-6 z-40 h-14 px-4 lg:px-5 rounded-full bg-blue-600 hover:bg-blue-700 hover:-translate-y-0.5 active:scale-95 text-white shadow-lg shadow-blue-600/30 inline-flex items-center gap-2 font-semibold text-sm transition-all cursor-pointer print:hidden"
       >
         <Plus className="w-5 h-5 shrink-0" />
         <span className="hidden sm:inline">Aksi Cepat</span>

@@ -340,11 +340,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const recordAdminAudit = useCallback(
     (action: string, target: string, detail = '') => {
+      const actorName = currentUser?.full_name || 'Sistem';
+      const actorUsername = currentUser ? deriveUsernameFromProfile(currentUser) : 'system';
       const entry: AdminAuditLogEntry = {
         id: genId('audit'),
         timestamp: new Date().toISOString(),
-        actor_name: currentUser?.full_name || 'Sistem',
-        actor_username: currentUser ? deriveUsernameFromProfile(currentUser) : 'system',
+        actor_name: actorName,
+        actor_username: actorUsername,
         action,
         target,
         detail,
@@ -358,8 +360,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return next;
       });
+      if (connectionMode === 'supabase' && currentUser?.id) {
+        void Promise.resolve(
+          getSupabaseClient().from('audit_logs').insert({
+            actor_id: currentUser.id,
+            actor_name: actorName,
+            actor_username: actorUsername,
+            action,
+            target,
+            detail,
+          })
+        ).catch(() => {
+          // ignore gracefully if migration 006 has not been applied yet
+        });
+      }
     },
-    [currentUser]
+    [connectionMode, currentUser]
   );
 
   const clearAdminAuditLogs = useCallback(() => {
@@ -369,7 +385,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore storage errors
     }
-  }, []);
+    if (connectionMode === 'supabase' && currentUser?.id) {
+      void Promise.resolve(
+        getSupabaseClient()
+          .from('audit_logs')
+          .delete()
+          .not('id', 'is', null)
+      ).catch(() => {
+        // ignore gracefully if migration 006 has not been applied yet
+      });
+    }
+  }, [connectionMode, currentUser?.id]);
 
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
     try {
@@ -628,6 +654,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setDivisions(localSnap.divisions || []);
       }
 
+      // Load optional app_settings (migration 006) gracefully so Header/Login/title stay synced
+      try {
+        const settingsRes = await client
+          .from('app_settings')
+          .select('app_name')
+          .eq('id', 'default')
+          .maybeSingle();
+        if (!settingsRes.error && settingsRes.data?.app_name) {
+          const remoteName = String(settingsRes.data.app_name).trim().slice(0, 48);
+          if (remoteName.length >= 2) {
+            setAppName(remoteName);
+            try {
+              localStorage.setItem(APP_NAME_KEY, remoteName);
+            } catch {
+              // ignore storage quota errors
+            }
+          }
+        }
+      } catch {
+        // table may not exist before migration 006
+      }
+
       if (authUserId) {
         const me = loadedProfiles.find((p) => p.id === authUserId) || null;
         setCurrentUser(me);
@@ -643,6 +691,37 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           throw new Error('Akun Anda sedang dinonaktifkan oleh Admin IT.');
         }
         setPasswordChangeForced(Boolean(me.must_change_password));
+
+        // Load remote audit_logs (migration 006) for Admin IT gracefully
+        const myRole = loadedRoles.find((r) => r.id === me.role_id);
+        if (myRole?.slug === 'admin_it') {
+          try {
+            const auditRes = await client
+              .from('audit_logs')
+              .select('id, created_at, actor_name, actor_username, action, target, detail')
+              .order('created_at', { ascending: false })
+              .limit(200);
+            if (!auditRes.error && Array.isArray(auditRes.data) && auditRes.data.length > 0) {
+              const mapped: AdminAuditLogEntry[] = auditRes.data.map((row) => ({
+                id: String(row.id),
+                timestamp: String(row.created_at),
+                actor_name: String(row.actor_name || 'Sistem'),
+                actor_username: String(row.actor_username || 'system'),
+                action: String(row.action || ''),
+                target: String(row.target || ''),
+                detail: String(row.detail || ''),
+              }));
+              setAdminAuditLogs(mapped);
+              try {
+                localStorage.setItem(ADMIN_AUDIT_KEY, JSON.stringify(mapped));
+              } catch {
+                // ignore storage quota errors
+              }
+            }
+          } catch {
+            // table may not exist before migration 006
+          }
+        }
       }
     } finally {
       setLoadingData(false);
@@ -666,6 +745,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           await loadSupabaseData(data.session.user.id);
         } else {
           setCurrentUser(null);
+          // Fetch shared app_name for Login screen (migration 006)
+          try {
+            const settingsRes = await client
+              .from('app_settings')
+              .select('app_name')
+              .eq('id', 'default')
+              .maybeSingle();
+            if (!settingsRes.error && settingsRes.data?.app_name) {
+              const remoteName = String(settingsRes.data.app_name).trim().slice(0, 48);
+              if (remoteName.length >= 2) {
+                setAppName(remoteName);
+                try {
+                  localStorage.setItem(APP_NAME_KEY, remoteName);
+                } catch {
+                  // ignore storage errors
+                }
+              }
+            }
+          } catch {
+            // ignore gracefully before migration 006
+          }
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Gagal memuat sesi';
@@ -1793,7 +1893,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setPasswordChangeForced(true);
         }
 
-        recordAdminAudit('Reset Password', `@${uname}`, 'Reset ke default 123456 (wajib ganti sandi)');
+        recordAdminAudit('Reset Password', `@${uname}`, 'Reset ke kata sandi default (wajib ganti sandi)');
         pushToast('success', `Kata sandi akun "${uname}" berhasil direset ke default.`);
         return {
           ok: true,
@@ -1881,18 +1981,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           const client = getSupabaseClient();
           const { error } = await client.from('app_settings').upsert(
             {
-              key: 'app_name',
-              value: trimmed,
+              id: 'default',
+              app_name: trimmed,
+              updated_by: currentUser.id,
               updated_at: new Date().toISOString(),
             },
-            { onConflict: 'key' }
+            { onConflict: 'id' }
           );
           if (error) {
-            const msg = `Nama aplikasi diperbarui di perangkat ini (${trimmed}). Sinkronisasi server akan aktif setelah tabel app_settings dibuat.`;
+            recordAdminAudit('Ubah Nama Aplikasi', trimmed, `Sebelumnya: ${appName} (cache lokal)`);
+            const msg = `Nama aplikasi diperbarui di perangkat ini (${trimmed}). Jalankan Migrasi 006 agar tersinkron ke semua perangkat.`;
             pushToast('success', msg);
             return { ok: true, message: msg };
           }
         } catch {
+          recordAdminAudit('Ubah Nama Aplikasi', trimmed, `Sebelumnya: ${appName} (cache lokal)`);
           const msg = `Nama aplikasi diperbarui di perangkat ini (${trimmed}).`;
           pushToast('success', msg);
           return { ok: true, message: msg };

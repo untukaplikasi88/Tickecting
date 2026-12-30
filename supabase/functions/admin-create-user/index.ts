@@ -196,6 +196,12 @@ Deno.serve(async (req: Request) => {
     });
 
     if (profileErr) {
+      // Rollback auth user agar tidak meninggalkan akun yatim jika upsert profil gagal
+      try {
+        await adminClient.auth.admin.deleteUser(created.user.id);
+      } catch (rollbackErr) {
+        console.error('[admin-create-user] rollback deleteUser failed', rollbackErr);
+      }
       const isDup = profileErr.code === '23505' || profileErr.message.toLowerCase().includes('duplicate');
       return new Response(
         JSON.stringify({
@@ -205,6 +211,25 @@ Deno.serve(async (req: Request) => {
         }),
         { status: isDup ? 409 : 400, headers: corsHeaders(req) }
       );
+    }
+
+    // Best-effort Audit Log via service_role (tidak memblokir respon jika tabel belum dimigrasi)
+    try {
+      const { data: actorProf } = await adminClient
+        .from('profiles')
+        .select('full_name, username')
+        .eq('id', userRes.user.id)
+        .maybeSingle();
+      await adminClient.from('audit_logs').insert({
+        actor_id: userRes.user.id,
+        actor_name: actorProf?.full_name || 'Admin IT',
+        actor_username: actorProf?.username || userRes.user.email || 'admin',
+        action: 'Buat Akun User',
+        target: `@${username}`,
+        detail: `${fullName}${division ? ` · Divisi: ${division}` : ''}`,
+      });
+    } catch {
+      // ignore if audit_logs migration 006 has not been run yet
     }
 
     return new Response(

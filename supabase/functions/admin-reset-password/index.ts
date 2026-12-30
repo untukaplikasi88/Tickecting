@@ -144,6 +144,25 @@ Deno.serve(async (req: Request) => {
       console.error('[admin-reset-password] profile flag', profErr);
     }
 
+    // Best-effort Audit Log via service_role (tidak memblokir respon jika tabel belum dimigrasi)
+    try {
+      const { data: actorProf } = await adminClient
+        .from('profiles')
+        .select('full_name, username')
+        .eq('id', userRes.user.id)
+        .maybeSingle();
+      await adminClient.from('audit_logs').insert({
+        actor_id: userRes.user.id,
+        actor_name: actorProf?.full_name || 'Admin IT',
+        actor_username: actorProf?.username || userRes.user.email || 'admin',
+        action: 'Reset Password',
+        target: updatedProfile?.username ? `@${updatedProfile.username}` : userId,
+        detail: 'Reset ke kata sandi default (must_change_password = true)',
+      });
+    } catch {
+      // ignore if audit_logs migration 006 has not been run yet
+    }
+
     return new Response(
       JSON.stringify({
         ok: true,
