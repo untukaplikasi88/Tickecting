@@ -94,9 +94,9 @@ export const MobileBottomNav: React.FC<{
   return (
     <nav
       aria-label="Navigasi bawah mobile"
-      className="itops-mobile-nav lg:hidden fixed left-4 right-16 sm:right-24 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-40 rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl px-2 py-1.5 print:hidden"
+      className="itops-mobile-nav lg:hidden fixed left-3 bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] z-30 w-fit max-w-[calc(100vw-11rem)] rounded-2xl border border-slate-200/90 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md shadow-2xl px-3 py-1.5 print:hidden"
     >
-      <div className="grid grid-cols-4 items-center max-w-md mx-auto">
+      <div className="grid grid-cols-3 items-center gap-3">
         {renderSlotButton('home', 'Home', Home, 'home', activeTab === 'home')}
 
         {renderSlotButton(
@@ -117,16 +117,8 @@ export const MobileBottomNav: React.FC<{
           <div className="px-2 py-1 rounded-xl bg-emerald-500/15 dark:bg-emerald-400/25 text-emerald-700 dark:text-emerald-300">
             <Camera className="w-5 h-5" />
           </div>
-          <span className="text-[10px] font-semibold leading-none">Log/QR</span>
+          <span className="text-[10px] font-semibold leading-none whitespace-nowrap">Log/QR</span>
         </button>
-
-        {renderSlotButton(
-          'assets',
-          canAssets ? 'Aset' : 'Scan',
-          canAssets ? Package : QrCode,
-          assetTarget,
-          activeTab === 'assets' || activeTab === 'scan_asset' || activeTab === 'asset_reports'
-        )}
       </div>
     </nav>
   );
