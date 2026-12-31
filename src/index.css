@@ -580,7 +580,8 @@ html[data-reduced-motion="true"] .itops-splash-title {
 
 @media print {
   @page {
-    margin: 12mm;
+    size: landscape;
+    margin: 8mm;
   }
 
   @page label230x94 {
@@ -687,11 +688,6 @@ html[data-reduced-motion="true"] .itops-splash-title {
     color: #000000 !important;
     -webkit-print-color-adjust: exact !important;
     print-color-adjust: exact !important;
-  }
-
-  body.printing-jadwal-dinas @page {
-    size: landscape;
-    margin: 8mm;
   }
 
   body.printing-jadwal-dinas header,

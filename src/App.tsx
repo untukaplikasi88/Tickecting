@@ -1,30 +1,79 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { AppShell } from './components/AppShell';
-import { AssetReportsView } from './components/AssetReportsView';
-import { AssetScannedDetailView } from './components/AssetScannedDetailView';
-import { AssetsView } from './components/AssetsView';
-import { DashboardView } from './components/DashboardView';
-import { HistoryView } from './components/HistoryView';
-import { HomeLauncherView } from './components/HomeLauncherView';
 import { LoginView } from './components/LoginView';
-import { MasterDataView } from './components/MasterDataView';
 import { DesktopCursorRing, PasswordRecoveryModal } from './components/MotionPrimitives';
-import { QuickLogModal } from './components/QuickLogModal';
 import { PWAUpdateBanner } from './components/PWAUpdateBanner';
-import { ReportsView } from './components/ReportsView';
-import { RolesView } from './components/RolesView';
-import { ScanAssetView } from './components/ScanAssetView';
-import { SettingsView } from './components/SettingsView';
-import { ShiftScheduleView } from './components/ShiftScheduleView';
 import { SplashScreen } from './components/SplashScreen';
-import { TicketDetailDrawer } from './components/TicketDetailDrawer';
-import { TicketsView } from './components/TicketsView';
 import { ToastContainer } from './components/ToastContainer';
-import { UsersView } from './components/UsersView';
 import { parseRouteAssetCodeFromLocation } from './lib/assetUrl';
 import { subscribeAndroidBackButton } from './lib/nativeBridge';
 import type { Asset, TicketPriority } from './types';
+
+const HomeLauncherView = lazy(() =>
+  import('./components/HomeLauncherView').then((m) => ({ default: m.HomeLauncherView }))
+);
+const DashboardView = lazy(() =>
+  import('./components/DashboardView').then((m) => ({ default: m.DashboardView }))
+);
+const TicketsView = lazy(() =>
+  import('./components/TicketsView').then((m) => ({ default: m.TicketsView }))
+);
+const ReportsView = lazy(() =>
+  import('./components/ReportsView').then((m) => ({ default: m.ReportsView }))
+);
+const AssetReportsView = lazy(() =>
+  import('./components/AssetReportsView').then((m) => ({ default: m.AssetReportsView }))
+);
+const AssetsView = lazy(() =>
+  import('./components/AssetsView').then((m) => ({ default: m.AssetsView }))
+);
+const ScanAssetView = lazy(() =>
+  import('./components/ScanAssetView').then((m) => ({ default: m.ScanAssetView }))
+);
+const AssetScannedDetailView = lazy(() =>
+  import('./components/AssetScannedDetailView').then((m) => ({ default: m.AssetScannedDetailView }))
+);
+const MasterDataView = lazy(() =>
+  import('./components/MasterDataView').then((m) => ({ default: m.MasterDataView }))
+);
+const HistoryView = lazy(() =>
+  import('./components/HistoryView').then((m) => ({ default: m.HistoryView }))
+);
+const UsersView = lazy(() =>
+  import('./components/UsersView').then((m) => ({ default: m.UsersView }))
+);
+const RolesView = lazy(() =>
+  import('./components/RolesView').then((m) => ({ default: m.RolesView }))
+);
+const ShiftScheduleView = lazy(() =>
+  import('./components/ShiftScheduleView').then((m) => ({ default: m.ShiftScheduleView }))
+);
+const SettingsView = lazy(() =>
+  import('./components/SettingsView').then((m) => ({ default: m.SettingsView }))
+);
+const QuickLogModal = lazy(() =>
+  import('./components/QuickLogModal').then((m) => ({ default: m.QuickLogModal }))
+);
+const TicketDetailDrawer = lazy(() =>
+  import('./components/TicketDetailDrawer').then((m) => ({ default: m.TicketDetailDrawer }))
+);
+
+const ViewFallback: React.FC<{ fullScreen?: boolean }> = ({ fullScreen = false }) => (
+  <div
+    className={`flex items-center justify-center text-slate-500 dark:text-slate-400 ${
+      fullScreen ? 'min-h-[100dvh] bg-slate-50 dark:bg-slate-950' : 'min-h-[40vh]'
+    }`}
+  >
+    <div className="flex items-center gap-2.5 text-xs font-medium">
+      <span
+        aria-hidden="true"
+        className="w-4 h-4 rounded-full border-2 border-slate-300 dark:border-slate-700 border-t-blue-600 dark:border-t-blue-400 animate-spin"
+      />
+      <span>Memuat halaman...</span>
+    </div>
+  </div>
+);
 
 const WorkspaceContent: React.FC = () => {
   const {
@@ -133,109 +182,121 @@ const WorkspaceContent: React.FC = () => {
     mainContent = (
       <>
         {activeTab === 'home' ? (
-          <HomeLauncherView
-            onOpenQuickLog={openQuickLog}
-            onSelectTicket={(id) => setSelectedTicketId(id)}
-          />
+          <Suspense fallback={<ViewFallback fullScreen />}>
+            <HomeLauncherView
+              onOpenQuickLog={openQuickLog}
+              onSelectTicket={(id) => setSelectedTicketId(id)}
+            />
+          </Suspense>
         ) : (
           <AppShell onOpenQuickLog={openQuickLog}>
-            {activeTab === 'dashboard' &&
-              (can('dashboard', 'view') ? (
-                <DashboardView
-                  onSelectTicket={(id) => setSelectedTicketId(id)}
-                  onGoToTickets={() => setActiveTab('tickets')}
-                />
-              ) : (
-                renderUnauthorized('Dashboard')
-              ))}
-            {activeTab === 'tickets' &&
-              (can('tickets', 'view') ? (
-                <TicketsView
-                  onSelectTicket={(id) => setSelectedTicketId(id)}
-                  onOpenQuickLog={() => openQuickLog('Sedang')}
-                />
-              ) : (
-                renderUnauthorized('Daftar Tiket')
-              ))}
-            {activeTab === 'reports' &&
-              (canOpenReports ? (
-                <ReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
-              ) : (
-                renderUnauthorized('Laporan')
-              ))}
-            {activeTab === 'asset_reports' &&
-              (can('asset_reports', 'view') ? (
-                <AssetReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
-              ) : (
-                renderUnauthorized('Laporan Aset')
-              ))}
-            {activeTab === 'assets' &&
-              (can('assets', 'view') ? (
-                <AssetsView
-                  onReportAssetIssue={handleReportAssetIssue}
-                  onSelectTicket={(id) => setSelectedTicketId(id)}
-                  onOpenScanner={() => setActiveTab('scan_asset')}
-                />
-              ) : (
-                renderUnauthorized('Master Aset')
-              ))}
-            {activeTab === 'scan_asset' &&
-              (can('scan_asset', 'view') ? (
-                <ScanAssetView
-                  onReportAssetIssue={handleReportAssetIssue}
-                  onSelectTicket={(id) => setSelectedTicketId(id)}
-                  onOpenAssets={() => setActiveTab('assets')}
-                />
-              ) : (
-                renderUnauthorized('Scan Aset')
-              ))}
-            {activeTab === 'asset_detail' &&
-              (can('assets', 'view') ||
-              can('scan_asset', 'view') ||
-              (!isSupervisor && (can('quick_log', 'create') || can('tickets', 'create'))) ? (
-                <AssetScannedDetailView
-                  assetCode={routeAssetCode || ''}
-                  onReportAssetIssue={handleReportAssetIssue}
-                  onSelectTicket={(id) => setSelectedTicketId(id)}
-                  onOpenScanner={() => setActiveTab('scan_asset')}
-                  onOpenAssets={() => setActiveTab('assets')}
-                  onBackHome={() => setActiveTab('home')}
-                />
-              ) : (
-                renderUnauthorized('Detail Aset')
-              ))}
-            {activeTab === 'master_data' &&
-              (can('master_data', 'view') ? <MasterDataView /> : renderUnauthorized('Master Data'))}
-            {activeTab === 'history' &&
-              (canOpenHistory ? (
-                <HistoryView onSelectTicket={(id) => setSelectedTicketId(id)} />
-              ) : (
-                renderUnauthorized('Riwayat / Log')
-              ))}
-            {activeTab === 'users' &&
-              (can('users', 'view') ? <UsersView /> : renderUnauthorized('Manajemen User'))}
-            {activeTab === 'roles' &&
-              (can('roles', 'view') ? <RolesView /> : renderUnauthorized('Hak Akses / Role'))}
-            {activeTab === 'shift_schedule' &&
-              (can('shift_schedule', 'view') ? <ShiftScheduleView /> : renderUnauthorized('Jadwal Dinas'))}
-            {activeTab === 'settings' &&
-              (can('settings', 'view') ? <SettingsView /> : renderUnauthorized('Pengaturan & Profil'))}
+            <Suspense fallback={<ViewFallback />}>
+              {activeTab === 'dashboard' &&
+                (can('dashboard', 'view') ? (
+                  <DashboardView
+                    onSelectTicket={(id) => setSelectedTicketId(id)}
+                    onGoToTickets={() => setActiveTab('tickets')}
+                  />
+                ) : (
+                  renderUnauthorized('Dashboard')
+                ))}
+              {activeTab === 'tickets' &&
+                (can('tickets', 'view') ? (
+                  <TicketsView
+                    onSelectTicket={(id) => setSelectedTicketId(id)}
+                    onOpenQuickLog={() => openQuickLog('Sedang')}
+                  />
+                ) : (
+                  renderUnauthorized('Daftar Tiket')
+                ))}
+              {activeTab === 'reports' &&
+                (canOpenReports ? (
+                  <ReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
+                ) : (
+                  renderUnauthorized('Laporan')
+                ))}
+              {activeTab === 'asset_reports' &&
+                (can('asset_reports', 'view') ? (
+                  <AssetReportsView onSelectTicket={(id) => setSelectedTicketId(id)} />
+                ) : (
+                  renderUnauthorized('Laporan Aset')
+                ))}
+              {activeTab === 'assets' &&
+                (can('assets', 'view') ? (
+                  <AssetsView
+                    onReportAssetIssue={handleReportAssetIssue}
+                    onSelectTicket={(id) => setSelectedTicketId(id)}
+                    onOpenScanner={() => setActiveTab('scan_asset')}
+                  />
+                ) : (
+                  renderUnauthorized('Master Aset')
+                ))}
+              {activeTab === 'scan_asset' &&
+                (can('scan_asset', 'view') ? (
+                  <ScanAssetView
+                    onReportAssetIssue={handleReportAssetIssue}
+                    onSelectTicket={(id) => setSelectedTicketId(id)}
+                    onOpenAssets={() => setActiveTab('assets')}
+                  />
+                ) : (
+                  renderUnauthorized('Scan Aset')
+                ))}
+              {activeTab === 'asset_detail' &&
+                (can('assets', 'view') ||
+                can('scan_asset', 'view') ||
+                (!isSupervisor && (can('quick_log', 'create') || can('tickets', 'create'))) ? (
+                  <AssetScannedDetailView
+                    assetCode={routeAssetCode || ''}
+                    onReportAssetIssue={handleReportAssetIssue}
+                    onSelectTicket={(id) => setSelectedTicketId(id)}
+                    onOpenScanner={() => setActiveTab('scan_asset')}
+                    onOpenAssets={() => setActiveTab('assets')}
+                    onBackHome={() => setActiveTab('home')}
+                  />
+                ) : (
+                  renderUnauthorized('Detail Aset')
+                ))}
+              {activeTab === 'master_data' &&
+                (can('master_data', 'view') ? <MasterDataView /> : renderUnauthorized('Master Data'))}
+              {activeTab === 'history' &&
+                (canOpenHistory ? (
+                  <HistoryView onSelectTicket={(id) => setSelectedTicketId(id)} />
+                ) : (
+                  renderUnauthorized('Riwayat / Log')
+                ))}
+              {activeTab === 'users' &&
+                (can('users', 'view') ? <UsersView /> : renderUnauthorized('Manajemen User'))}
+              {activeTab === 'roles' &&
+                (can('roles', 'view') ? <RolesView /> : renderUnauthorized('Hak Akses / Role'))}
+              {activeTab === 'shift_schedule' &&
+                (can('shift_schedule', 'view') ? <ShiftScheduleView /> : renderUnauthorized('Jadwal Dinas'))}
+              {activeTab === 'settings' &&
+                (can('settings', 'view') ? <SettingsView /> : renderUnauthorized('Pengaturan & Profil'))}
+            </Suspense>
           </AppShell>
         )}
 
-        <QuickLogModal
-          open={quickLogOpen}
-          initialPriority={quickLogPriority}
-          initialAsset={quickLogAsset}
-          onClose={() => {
-            setQuickLogOpen(false);
-            setQuickLogAsset(null);
-          }}
-        />
-        <TicketDetailDrawer
-          ticketId={selectedTicketId}
-          onClose={() => setSelectedTicketId(null)}
-        />
+        {quickLogOpen && (
+          <Suspense fallback={null}>
+            <QuickLogModal
+              open={quickLogOpen}
+              initialPriority={quickLogPriority}
+              initialAsset={quickLogAsset}
+              onClose={() => {
+                setQuickLogOpen(false);
+                setQuickLogAsset(null);
+              }}
+            />
+          </Suspense>
+        )}
+        {selectedTicketId && (
+          <Suspense fallback={null}>
+            <TicketDetailDrawer
+              ticketId={selectedTicketId}
+              onClose={() => setSelectedTicketId(null)}
+            />
+          </Suspense>
+        )}
         <PasswordRecoveryModal />
         <ToastContainer />
         <DesktopCursorRing />
