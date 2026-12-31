@@ -42,6 +42,12 @@ export type AssetCondition =
   | 'Cadangan/Spare'
   | 'Retired';
 
+export type AssetLifecycleStatus =
+  | 'Aktif'
+  | 'Dalam Perbaikan'
+  | 'Cadangan/Spare'
+  | 'Rusak/Dihapuskan';
+
 export type ConnectionMode = 'checking' | 'supabase' | 'demo_offline';
 
 export interface RoleRecord {
@@ -115,8 +121,16 @@ export interface Asset {
   division_location: string;
   division_id?: string | null;
   condition: AssetCondition;
+  lifecycle_status?: AssetLifecycleStatus | null;
   purchase_date: string | null;
   warranty_until: string | null;
+  maintenance_interval_days?: number | null;
+  last_maintenance_at?: string | null;
+  next_maintenance_date?: string | null;
+  maintenance_notes?: string;
+  is_archived?: boolean;
+  archived_at?: string | null;
+  archived_by?: string | null;
   notes: string;
   photo_path: string;
   photo_url: string;
@@ -159,6 +173,7 @@ export interface TicketHistory {
   field_changed: string | null;
   old_value: string | null;
   new_value: string | null;
+  note?: string | null;
   created_at: string;
 }
 
@@ -171,6 +186,7 @@ export interface Ticket {
   reporter_division: string;
   location_asset: string;
   asset_id?: string | null;
+  asset_code?: string | null;
   category: TicketCategory;
   category_id?: string | null;
   division_id?: string | null;
@@ -178,10 +194,14 @@ export interface Ticket {
   status: TicketStatus;
   notes: string;
   solution: string;
+  resolution_note?: string;
   started_at: string;
   resolved_at: string | null;
   pic_id: string | null;
   pic_name: string;
+  is_archived?: boolean;
+  archived_at?: string | null;
+  archived_by?: string | null;
   created_by: string | null;
   created_at: string;
   updated_at: string;
@@ -268,6 +288,13 @@ export const ASSET_CONDITIONS: AssetCondition[] = [
   'Rusak Berat',
   'Cadangan/Spare',
   'Retired',
+];
+
+export const ASSET_LIFECYCLE_STATUSES: AssetLifecycleStatus[] = [
+  'Aktif',
+  'Dalam Perbaikan',
+  'Cadangan/Spare',
+  'Rusak/Dihapuskan',
 ];
 
 export const APP_MODULES: { key: AppModule; label: string; description: string }[] = [

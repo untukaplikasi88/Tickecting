@@ -30,11 +30,15 @@ import {
   validateBackupPayload,
 } from '../lib/exportUtils';
 import {
+  SUPABASE_ASSET_TICKET_AUDIT_SQL_MIGRATION,
   SUPABASE_ASSETS_SQL_MIGRATION,
   SUPABASE_MASTER_DATA_SQL_MIGRATION,
+  SUPABASE_RBAC_USER_ROLE_SQL_MIGRATION,
   SUPABASE_REALTIME_HARDENING_SQL_MIGRATION,
   SUPABASE_SETTINGS_AUDIT_SQL_MIGRATION,
+  SUPABASE_SLA_LIFECYCLE_ARCHIVE_SQL_MIGRATION,
   SUPABASE_SQL_MIGRATION,
+  SUPABASE_STRICT_TICKET_STATUS_SQL_MIGRATION,
   SUPABASE_USERNAME_AUTH_SQL_MIGRATION,
 } from '../lib/sqlMigrationText';
 import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from '../lib/supabase';
@@ -135,7 +139,7 @@ export const SettingsView: React.FC = () => {
   // SQL viewer state (Admin only)
   const [copiedSQL, setCopiedSQL] = useState(false);
   const [showSQL, setShowSQL] = useState(false);
-  const [sqlTab, setSqlTab] = useState<'001' | '002' | '003' | '004' | '005' | '006'>('006');
+  const [sqlTab, setSqlTab] = useState<'001' | '002' | '003' | '004' | '005' | '006' | '007' | '008' | '009' | '010'>('010');
   const restoreRef = useRef<HTMLInputElement>(null);
 
   // Audit log filter / clear confirmation
@@ -238,7 +242,15 @@ export const SettingsView: React.FC = () => {
   };
 
   const activeSqlText =
-    sqlTab === '006'
+    sqlTab === '010'
+      ? SUPABASE_SLA_LIFECYCLE_ARCHIVE_SQL_MIGRATION
+      : sqlTab === '009'
+      ? SUPABASE_ASSET_TICKET_AUDIT_SQL_MIGRATION
+      : sqlTab === '008'
+      ? SUPABASE_STRICT_TICKET_STATUS_SQL_MIGRATION
+      : sqlTab === '007'
+      ? SUPABASE_RBAC_USER_ROLE_SQL_MIGRATION
+      : sqlTab === '006'
       ? SUPABASE_SETTINGS_AUDIT_SQL_MIGRATION
       : sqlTab === '005'
       ? SUPABASE_USERNAME_AUTH_SQL_MIGRATION
@@ -250,7 +262,15 @@ export const SettingsView: React.FC = () => {
       ? SUPABASE_ASSETS_SQL_MIGRATION
       : SUPABASE_SQL_MIGRATION;
   const activeSqlFilename =
-    sqlTab === '006'
+    sqlTab === '010'
+      ? '010_sla_lifecycle_maintenance_soft_archive.sql'
+      : sqlTab === '009'
+      ? '009_asset_ticket_resolution_audit_logs.sql'
+      : sqlTab === '008'
+      ? '008_strict_ticket_status_open_lock_rls.sql'
+      : sqlTab === '007'
+      ? '007_rbac_user_role_and_ticket_rls.sql'
+      : sqlTab === '006'
       ? '006_app_settings_and_audit_logs.sql'
       : sqlTab === '005'
       ? '005_username_auth_and_password_reset.sql'
@@ -1056,7 +1076,51 @@ export const SettingsView: React.FC = () => {
                     : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
                 }`}
               >
-                Migrasi 006 · Settings &amp; Audit (Baru)
+                Migrasi 006 · Settings &amp; Audit
+              </button>
+              <button
+                type="button"
+                onClick={() => setSqlTab('007')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  sqlTab === '007'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                Migrasi 007 · RBAC User &amp; RLS
+              </button>
+              <button
+                type="button"
+                onClick={() => setSqlTab('008')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  sqlTab === '008'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                Migrasi 008 · Kunci Status Tiket
+              </button>
+              <button
+                type="button"
+                onClick={() => setSqlTab('009')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  sqlTab === '009'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                Migrasi 009 · Aset, Solusi &amp; Audit
+              </button>
+              <button
+                type="button"
+                onClick={() => setSqlTab('010')}
+                className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+                  sqlTab === '010'
+                    ? 'bg-blue-600 text-white'
+                    : 'border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-700'
+                }`}
+              >
+                Migrasi 010 · Siklus Hidup, Maintenance &amp; Arsip (Baru)
               </button>
             </div>
 

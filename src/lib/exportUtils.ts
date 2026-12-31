@@ -1,4 +1,7 @@
 import type { Asset, BackupPayload, Ticket } from '../types';
+import { getAppOrigin } from './assetUrl';
+import { resolveAssetLifecycleStatus } from './assetPresets';
+import { getTicketSlaInfo } from './ticketSla';
 
 /** Neutralize spreadsheet formula injection (=, +, -, @, tab, CR) */
 function csvCell(value: unknown): string {
@@ -31,35 +34,44 @@ export function exportTicketsToCSV(tickets: Ticket[]): void {
     'Sumber',
     'Pelapor',
     'Divisi',
+    'Kode Aset',
     'Lokasi/Aset',
     'Kategori',
     'Prioritas',
     'Status',
+    'Status SLA',
     'PIC/Teknisi',
     'Waktu Mulai',
     'Waktu Selesai',
     'Catatan',
-    'Solusi',
+    'Catatan Penyelesaian',
+    'Status Arsip',
     'Jumlah Lampiran',
   ];
 
-  const rows = tickets.map((t) => [
-    t.ticket_code,
-    t.title,
-    t.source,
-    t.reporter_name,
-    t.reporter_division,
-    t.location_asset,
-    t.category,
-    t.priority,
-    t.status,
-    t.pic_name,
-    formatDateTimeID(t.started_at),
-    t.resolved_at ? formatDateTimeID(t.resolved_at) : '',
-    t.notes,
-    t.solution,
-    t.attachments?.length ?? 0,
-  ]);
+  const rows = tickets.map((t) => {
+    const sla = getTicketSlaInfo(t);
+    return [
+      t.ticket_code,
+      t.title,
+      t.source,
+      t.reporter_name,
+      t.reporter_division,
+      t.asset_code || '',
+      t.location_asset,
+      t.category,
+      t.priority,
+      t.status,
+      sla ? sla.badgeLabel : t.status === 'Resolved' ? 'Selesai' : '-',
+      t.pic_name,
+      formatDateTimeID(t.started_at),
+      t.resolved_at ? formatDateTimeID(t.resolved_at) : '',
+      t.notes,
+      t.resolution_note || t.solution,
+      t.is_archived ? 'Diarsipkan' : 'Aktif',
+      t.attachments?.length ?? 0,
+    ];
+  });
 
   // UTF-8 BOM for proper Microsoft Excel rendering in Indonesia
   const csv =
@@ -86,9 +98,15 @@ export function exportAssetsToCSV(
     'Serial Number (S/N)',
     'Kategori',
     'Divisi/Lokasi',
+    'Status Siklus Hidup',
     'Kondisi',
     'Tanggal Pembelian',
     'Garansi s/d',
+    'Interval Maintenance (Hari)',
+    'Maintenance Terakhir',
+    'Jadwal Maintenance Berikutnya',
+    'Catatan Maintenance',
+    'Status Arsip',
     'Total Tiket Perbaikan',
     'Catatan',
     'Tanggal Input',
@@ -100,9 +118,15 @@ export function exportAssetsToCSV(
     a.serial_number || '',
     a.category,
     a.division_location || '',
+    resolveAssetLifecycleStatus(a),
     a.condition,
     a.purchase_date || '',
     a.warranty_until || '',
+    a.maintenance_interval_days ?? '',
+    a.last_maintenance_at || '',
+    a.next_maintenance_date || '',
+    a.maintenance_notes || '',
+    a.is_archived ? 'Diarsipkan' : 'Aktif',
     ticketCountByAsset?.get(a.id) ?? 0,
     a.notes || '',
     formatDateTimeID(a.created_at),
@@ -181,13 +205,21 @@ export function formatDurationMinutes(startIso?: string | null, endIso?: string 
 }
 
 export function formatWhatsAppSummary(ticket: Ticket): string {
+  const resolutionText = (ticket.resolution_note || ticket.solution || '').trim();
+  const assetText = [
+    ticket.asset_code ? `[${ticket.asset_code}]` : '',
+    ticket.location_asset || '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
   const lines = [
     `*Laporan IT Ops Log — ${ticket.ticket_code}*`,
     `Ringkasan: ${ticket.title}`,
     `Status: ${ticket.status} | Prioritas: ${ticket.priority}`,
     `Kategori: ${ticket.category} | Sumber: ${ticket.source}`,
     `Pelapor: ${ticket.reporter_name}${ticket.reporter_division ? ` (${ticket.reporter_division})` : ''}`,
-    `Lokasi/Aset: ${ticket.location_asset || '-'}`,
+    `Lokasi/Aset: ${assetText || '-'}`,
     `PIC Teknisi: ${ticket.pic_name || '-'}`,
     `Mulai: ${formatDateTimeID(ticket.started_at)}`,
   ];
@@ -195,11 +227,21 @@ export function formatWhatsAppSummary(ticket: Ticket): string {
     lines.push(`Selesai: ${formatDateTimeID(ticket.resolved_at)} (${formatDurationMinutes(ticket.started_at, ticket.resolved_at)})`);
   }
   if (ticket.notes) lines.push(`Catatan: ${ticket.notes}`);
-  if (ticket.solution) lines.push(`Solusi: ${ticket.solution}`);
+  if (resolutionText) lines.push(`Catatan Penyelesaian: ${resolutionText}`);
   if (ticket.attachments && ticket.attachments.length > 0) {
     lines.push(`Bukti Terlampir: ${ticket.attachments.length} file`);
   }
+  const appOrigin = getAppOrigin();
+  const link = ticket.asset_code
+    ? `${appOrigin}/asset/${encodeURIComponent(ticket.asset_code)}`
+    : appOrigin;
+  lines.push(`Tautan: ${link}`);
   return lines.join('\n');
+}
+
+export function buildWhatsAppShareUrl(ticket: Ticket): string {
+  const text = formatWhatsAppSummary(ticket);
+  return `https://wa.me/?text=${encodeURIComponent(text)}`;
 }
 
 export function toLocalDateTimeInput(iso?: string | null): string {

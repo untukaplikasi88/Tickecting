@@ -151,6 +151,9 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
     appName,
     currentUser,
     effectiveRole,
+    isRegularUser,
+    isTicketStaff,
+    roleReady,
     connectionMode,
     realtimeStatus,
     offlineQueueCount,
@@ -288,11 +291,13 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       : 'Supabase Sync'
     : 'Mode Demo Lokal';
 
-  const canCreateQuickLog = can('quick_log', 'view') && can('quick_log', 'create');
-  const canExport = can('dashboard', 'export') || can('tickets', 'export');
-  const canViewHistory = can('tickets', 'view') || can('dashboard', 'view');
-  const canTickets = can('tickets', 'view');
-  const canScan = can('scan_asset', 'view');
+  const canCreateQuickLog = roleReady && can('quick_log', 'view') && can('quick_log', 'create');
+  const canExport = roleReady && (can('dashboard', 'export') || can('tickets', 'export'));
+  const canViewHistory =
+    roleReady && !isRegularUser && (can('tickets', 'view') || can('dashboard', 'view'));
+  const canTickets = roleReady && can('tickets', 'view');
+  const canScan = roleReady && can('scan_asset', 'view');
+  const canSettings = roleReady && can('settings', 'view');
 
   const openAuditLogFromHome = () => {
     setActiveTab('settings');
@@ -301,15 +306,15 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
     }, 150);
   };
 
-  // Core 4-column Icon Menu Grid (up to 8 primary super-app tiles, role-guarded)
+  // Core 4-column Icon Menu Grid (strictly role-guarded)
   const primaryMenuTiles: MenuTile[] = [
     {
       key: 'tickets',
-      label: 'Tiket',
-      sublabel: 'Antrean kerja',
+      label: isRegularUser ? 'Tiket Saya' : 'Tiket',
+      sublabel: isRegularUser ? 'Permintaan saya' : 'Antrean kerja',
       icon: ListTodo,
       iconBg: 'bg-slate-800 dark:bg-slate-700 text-cyan-300',
-      badge: metrics.openCount > 0 ? metrics.openCount : undefined,
+      badge: isTicketStaff && metrics.openCount > 0 ? metrics.openCount : undefined,
       visible: canTickets,
       onClick: () => setActiveTab('tickets'),
     },
@@ -319,7 +324,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Inventaris IT',
       icon: Package,
       iconBg: 'bg-emerald-600 text-white',
-      visible: can('assets', 'view'),
+      visible: roleReady && can('assets', 'view'),
       onClick: () => setActiveTab('assets'),
     },
     {
@@ -328,7 +333,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'QR Brother 2.3"',
       icon: Printer,
       iconBg: 'bg-cyan-700 text-white',
-      visible: can('asset_reports', 'view'),
+      visible: roleReady && can('asset_reports', 'view'),
       onClick: () => setActiveTab('asset_reports'),
     },
     {
@@ -337,7 +342,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Rotasi shift 6 mgg',
       icon: Calendar,
       iconBg: 'bg-indigo-600 text-white',
-      visible: Boolean(currentUser),
+      visible: roleReady && can('shift_schedule', 'view'),
       onClick: () => setActiveTab('shift_schedule'),
     },
     {
@@ -346,7 +351,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Divisi & kategori',
       icon: Tags,
       iconBg: 'bg-teal-700 text-white',
-      visible: can('master_data', 'view'),
+      visible: roleReady && can('master_data', 'view'),
       onClick: () => setActiveTab('master_data'),
     },
     {
@@ -355,7 +360,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Akun & reset',
       icon: Users,
       iconBg: 'bg-indigo-700 text-white',
-      visible: isAdminIT && can('users', 'view'),
+      visible: roleReady && isAdminIT && can('users', 'view'),
       onClick: () => setActiveTab('users'),
     },
     {
@@ -364,7 +369,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Jejak admin',
       icon: ScrollText,
       iconBg: 'bg-slate-700 dark:bg-slate-600 text-emerald-300',
-      visible: isAdminIT,
+      visible: roleReady && isAdminIT && canSettings,
       onClick: openAuditLogFromHome,
     },
     {
@@ -382,7 +387,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: isAdminIT ? 'SQL & sistem' : 'Akun & tampilan',
       icon: Settings,
       iconBg: 'bg-slate-800 dark:bg-slate-700 text-slate-100',
-      visible: can('settings', 'view') || Boolean(currentUser),
+      visible: canSettings,
       onClick: () => setActiveTab('settings'),
     },
   ].filter((t) => t.visible);
@@ -404,7 +409,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Grafik & KPI',
       icon: LayoutDashboard,
       iconBg: 'bg-slate-800 dark:bg-slate-700 text-emerald-300',
-      visible: can('dashboard', 'view'),
+      visible: roleReady && can('dashboard', 'view'),
       onClick: () => setActiveTab('dashboard'),
     },
     {
@@ -440,7 +445,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
       sublabel: 'Izin modul',
       icon: Shield,
       iconBg: 'bg-amber-600 text-white',
-      visible: isAdminIT && can('roles', 'view'),
+      visible: roleReady && isAdminIT && can('roles', 'view'),
       onClick: () => setActiveTab('roles'),
     },
   ].filter((t) => t.visible);
@@ -586,15 +591,25 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                 </button>
 
                 {/* Round Initials Avatar */}
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('settings')}
-                  title={`${displayName} · Buka Profil`}
-                  aria-label="Profil akun"
-                  className="w-10 h-10 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold text-xs flex items-center justify-center hover:bg-emerald-500/30 transition-colors cursor-pointer shrink-0"
-                >
-                  {getInitials(displayName)}
-                </button>
+                {canSettings ? (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('settings')}
+                    title={`${displayName} · Buka Profil`}
+                    aria-label="Profil akun"
+                    className="w-10 h-10 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold text-xs flex items-center justify-center hover:bg-emerald-500/30 transition-colors cursor-pointer shrink-0"
+                  >
+                    {getInitials(displayName)}
+                  </button>
+                ) : (
+                  <div
+                    title={displayName}
+                    aria-label={`Akun ${displayName}`}
+                    className="w-10 h-10 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 font-bold text-xs flex items-center justify-center shrink-0 select-none"
+                  >
+                    {getInitials(displayName)}
+                  </div>
+                )}
 
                 {/* Logout */}
                 <button
@@ -793,100 +808,104 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   )}
 
                   {!canCreateQuickLog && !canScan && (
-                    <button
-                      type="button"
-                      onClick={() => setActiveTab(canTickets ? 'tickets' : 'settings')}
-                      className="w-full min-h-[36px] px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer"
-                    >
-                      <span className="truncate">{canTickets ? 'Daftar Tiket' : 'Profil'}</span>
-                      <ChevronRight className="w-3.5 h-3.5 shrink-0" />
-                    </button>
+                    canTickets || canSettings ? (
+                      <button
+                        type="button"
+                        onClick={() => setActiveTab(canTickets ? 'tickets' : 'settings')}
+                        className="w-full min-h-[36px] px-2.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center justify-between gap-1.5 cursor-pointer"
+                      >
+                        <span className="truncate">{canTickets ? (isRegularUser ? 'Tiket Saya' : 'Daftar Tiket') : 'Profil'}</span>
+                        <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+                      </button>
+                    ) : null
                   )}
                 </div>
               </div>
             </section>
 
             {/* 4. Kartu Rekap 4 Kolom (Tiket Bulan Ini) */}
-            <section
-              aria-label="Rekap tiket bulan ini"
-              className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Rekap Tiket Bulan Ini
-                  </h2>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {formatMonthYearID(now)} · Ketuk angka untuk tinjau detail
-                  </p>
+            {(canTickets || (roleReady && can('dashboard', 'view'))) && (
+              <section
+                aria-label="Rekap tiket bulan ini"
+                className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 sm:p-5 shadow-sm flex flex-col justify-between gap-3"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100">
+                      {isRegularUser ? 'Rekap Tiket Saya Bulan Ini' : 'Rekap Tiket Bulan Ini'}
+                    </h2>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {formatMonthYearID(now)} · Ketuk angka untuk tinjau detail
+                    </p>
+                  </div>
+                  {canTickets && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tickets')}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      <span>{isRegularUser ? 'Tiket Saya' : 'Daftar Tiket'}</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-                {canTickets && (
+
+                <div className="grid grid-cols-4 gap-2 sm:gap-3">
                   <button
                     type="button"
-                    onClick={() => setActiveTab('tickets')}
-                    className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                    onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
+                    className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-cyan-50/60 dark:hover:bg-cyan-950/30 hover:border-cyan-300/60 dark:hover:border-cyan-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
                   >
-                    <span>Daftar Tiket</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
+                    <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-cyan-700 dark:text-cyan-400">
+                      {metrics.monthOpen}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Open
+                    </div>
                   </button>
-                )}
-              </div>
 
-              <div className="grid grid-cols-4 gap-2 sm:gap-3">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
-                  className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-cyan-50/60 dark:hover:bg-cyan-950/30 hover:border-cyan-300/60 dark:hover:border-cyan-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
-                >
-                  <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-cyan-700 dark:text-cyan-400">
-                    {metrics.monthOpen}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Open
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
+                    className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-amber-50/60 dark:hover:bg-amber-950/30 hover:border-amber-300/60 dark:hover:border-amber-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
+                  >
+                    <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
+                      {metrics.monthInProgress}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Proses
+                    </div>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
-                  className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-amber-50/60 dark:hover:bg-amber-950/30 hover:border-amber-300/60 dark:hover:border-amber-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
-                >
-                  <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-amber-600 dark:text-amber-400">
-                    {metrics.monthInProgress}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Proses
-                  </div>
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
+                    className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:border-emerald-300/60 dark:hover:border-emerald-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
+                  >
+                    <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {metrics.monthResolved}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
+                      Selesai
+                    </div>
+                  </button>
 
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
-                  className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-emerald-50/60 dark:hover:bg-emerald-950/30 hover:border-emerald-300/60 dark:hover:border-emerald-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
-                >
-                  <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-                    {metrics.monthResolved}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300">
-                    Selesai
-                  </div>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
-                  title="Tiket aktif bulan ini yang melewati ambang SLA (Critical >4j, Tinggi >12j, Sedang/Rendah >24j)"
-                  className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-rose-50/60 dark:hover:bg-rose-950/30 hover:border-rose-300/60 dark:hover:border-rose-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
-                >
-                  <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
-                    {metrics.monthOverdueSLA}
-                  </div>
-                  <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
-                    Lewat SLA
-                  </div>
-                </button>
-              </div>
-            </section>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(canTickets ? 'tickets' : 'dashboard')}
+                    title="Tiket aktif bulan ini yang melewati ambang SLA (Critical >4j, Tinggi >12j, Sedang/Rendah >24j)"
+                    className="itops-hover-lift rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-800/40 hover:bg-rose-50/60 dark:hover:bg-rose-950/30 hover:border-rose-300/60 dark:hover:border-rose-700/50 active:scale-[0.98] p-2.5 sm:p-3 text-center transition-all cursor-pointer"
+                  >
+                    <div className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-rose-700 dark:text-rose-400">
+                      {metrics.monthOverdueSLA}
+                    </div>
+                    <div className="mt-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                      Lewat SLA
+                    </div>
+                  </button>
+                </div>
+              </section>
+            )}
           </div>
 
           {/* 5. Grid Menu Ikon 4 Kolom (Super-App Style, Strictly RBAC-Gated) */}
@@ -989,14 +1008,16 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('tickets')}
-                    className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-rose-50 active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
-                  >
-                    <span>Tinjau Antrean</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  {canTickets && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tickets')}
+                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-white text-slate-900 text-xs font-semibold hover:bg-rose-50 active:scale-[0.97] transition-all whitespace-nowrap cursor-pointer"
+                    >
+                      <span>{isRegularUser ? 'Tiket Saya' : 'Tinjau Antrean'}</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
               </SpotlightTiltCard>
 
@@ -1023,7 +1044,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                       <Camera className="w-3.5 h-3.5" />
                       <span>Catat Bukti Sekarang</span>
                     </button>
-                  ) : (
+                  ) : canExport ? (
                     <button
                       type="button"
                       onClick={() => setExportOpen(true)}
@@ -1032,7 +1053,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
                       <Download className="w-3.5 h-3.5" />
                       <span>Rekap Laporan</span>
                     </button>
-                  )}
+                  ) : null}
                 </div>
               </SpotlightTiltCard>
             </div>
@@ -1042,22 +1063,25 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
           </section>
 
           {/* 7. Bottom Section: Antrean Terdekat & Lampiran Terbaru */}
+          {(canTickets || (roleReady && can('dashboard', 'view'))) && (
           <ScrollReveal>
             <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
               {/* Card A: Antrean Terdekat */}
               <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
                 <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                   <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                    Antrean Terdekat
+                    {isRegularUser ? 'Tiket Aktif Saya' : 'Antrean Terdekat'}
                   </h2>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('tickets')}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
-                  >
-                    <span>Semua</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
+                  {canTickets && (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('tickets')}
+                      className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      <span>Semua</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
 
                 {nearestQueue.length === 0 ? (
@@ -1170,22 +1194,26 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
               </div>
             </section>
           </ScrollReveal>
+          )}
 
           {/* 8. Update Operasional / Catatan Shift */}
+          {(canViewHistory || canTickets) && (
           <ScrollReveal>
             <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden shadow-sm">
               <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                 <h2 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                  Update Operasional / Catatan Shift
+                  {isRegularUser ? 'Aktivitas Tiket Saya' : 'Update Operasional / Catatan Shift'}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('history')}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
-                >
-                  <span>Lihat semua</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                {canViewHistory && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('history')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 hover:underline whitespace-nowrap cursor-pointer"
+                  >
+                    <span>Lihat semua</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
 
               {recentHistory.length === 0 ? (
@@ -1236,6 +1264,7 @@ export const HomeLauncherView: React.FC<HomeLauncherViewProps> = ({
               )}
             </section>
           </ScrollReveal>
+          )}
         </main>
 
         {/* Export Laporan Modal (Backup Lengkap strictly Admin IT) */}

@@ -3,26 +3,29 @@ import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 
-// Clear any previously registered dev-mode PWA service worker (dev-sw.js)
-// so restarted Vite dev previews never serve stale/blank modules.
+// Clear any previously registered service worker (dev-sw.js or stale sw.js)
+// on the Vite dev preview origin so previews never serve stale/blank modules.
 if (import.meta.env.DEV && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  const DEV_SW_CLEAN_KEY = 'itops-dev-sw-cleaned';
   navigator.serviceWorker
     .getRegistrations()
-    .then((regs) => {
-      let unregistered = false;
-      for (const reg of regs) {
-        const scriptUrl =
-          reg.active?.scriptURL || reg.waiting?.scriptURL || reg.installing?.scriptURL || '';
-        if (scriptUrl.includes('dev-sw')) {
-          reg.unregister().catch(() => {});
-          unregistered = true;
-        }
+    .then(async (regs) => {
+      if (regs.length === 0) return;
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      await Promise.all(regs.map((reg) => reg.unregister().catch(() => false)));
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys().catch(() => []);
+        await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
       }
-      if (unregistered && typeof caches !== 'undefined') {
-        caches
-          .keys()
-          .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
-          .catch(() => {});
+      if (hadController) {
+        try {
+          if (!window.sessionStorage.getItem(DEV_SW_CLEAN_KEY)) {
+            window.sessionStorage.setItem(DEV_SW_CLEAN_KEY, '1');
+            window.location.reload();
+          }
+        } catch {
+          // ignore storage errors
+        }
       }
     })
     .catch(() => {});

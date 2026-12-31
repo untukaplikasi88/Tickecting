@@ -2,13 +2,27 @@ import type { AssetCondition, Ticket } from '../types';
 
 export type OfflineActionType =
   | 'UPDATE_TICKET'
-  | 'CHANGE_ASSET_CONDITION';
+  | 'CHANGE_ASSET_CONDITION'
+  | 'CREATE_TICKET'
+  | 'ASSET_SCAN_NOTE';
+
+export interface OfflineScanNotePayload {
+  asset_id: string;
+  asset_code: string;
+  note: string;
+  condition?: AssetCondition;
+  actor_id?: string | null;
+  actor_name?: string;
+}
 
 export interface OfflineQueueItem {
   id: string;
   type: OfflineActionType;
   targetId: string;
-  payload: Partial<Ticket> | { condition: AssetCondition; asset_code?: string; name?: string };
+  payload:
+    | Partial<Ticket>
+    | { condition: AssetCondition; asset_code?: string; name?: string }
+    | OfflineScanNotePayload;
   label: string;
   createdAt: string;
 }

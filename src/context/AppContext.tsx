@@ -23,6 +23,14 @@ import {
   validateUsername,
 } from '../lib/authHelpers';
 import {
+  isRegularUserRole,
+  isSupervisorRole,
+  isTicketOpenStatus,
+  isTicketOwnedByUser,
+  isTicketStaffRole,
+  validateTicketFields,
+} from '../lib/rbac';
+import {
   deleteLocalItem,
   loadLocalSnapshot,
   putLocalItem,
@@ -38,18 +46,21 @@ import {
   enqueueOfflineAction,
   readOfflineQueue,
   removeOfflineAction,
+  type OfflineScanNotePayload,
 } from '../lib/offlineQueue';
 import {
   buildAssetDetailPath,
   extractAssetCodeFromInput,
   parseRouteAssetCodeFromLocation,
 } from '../lib/assetUrl';
+import { conditionToLifecycleStatus } from '../lib/assetPresets';
 import type {
   AppModule,
   Asset,
   AssetCategory,
   AssetCondition,
   AssetHistory,
+  AssetLifecycleStatus,
   AttachmentType,
   BackupPayload,
   CategoryScope,
@@ -97,11 +108,13 @@ export interface CreateTicketInput {
   reporter_division: string;
   location_asset: string;
   asset_id?: string | null;
+  asset_code?: string | null;
   category: Ticket['category'];
   priority: Ticket['priority'];
   status: Ticket['status'];
   notes: string;
   solution: string;
+  resolution_note?: string;
   started_at: string;
   resolved_at: string | null;
   pic_id: string | null;
@@ -117,8 +130,13 @@ export interface SaveAssetInput {
   category: AssetCategory;
   division_location: string;
   condition: AssetCondition;
+  lifecycle_status?: AssetLifecycleStatus | null;
   purchase_date: string | null;
   warranty_until: string | null;
+  maintenance_interval_days?: number | null;
+  last_maintenance_at?: string | null;
+  next_maintenance_date?: string | null;
+  maintenance_notes?: string;
   notes: string;
   preset_photo_token?: string;
   photo_blob?: Blob | null;
@@ -150,6 +168,12 @@ export interface AppContextValue {
   isInitializing: boolean;
   currentUser: UserProfile | null;
   effectiveRole: RoleRecord | null;
+  isRegularUser: boolean;
+  isTicketStaff: boolean;
+  isSupervisor: boolean;
+  isAdmin: boolean;
+  canChangeTicketStatus: boolean;
+  roleReady: boolean;
   simulatedRoleId: string | null;
   setSimulatedRoleId: (roleId: string | null) => void;
   loginWithSupabase: (usernameOrEmail: string, password: string) => Promise<{ ok: boolean; message: string }>;
@@ -198,8 +222,10 @@ export interface AppContextValue {
   // Ticket Actions
   createTicket: (input: CreateTicketInput) => Promise<Ticket | null>;
   updateTicket: (id: string, patch: Partial<Ticket>, actionLabel?: string) => Promise<boolean>;
-  advanceTicketStatus: (ticket: Ticket) => Promise<void>;
+  advanceTicketStatus: (ticket: Ticket, resolutionNote?: string) => Promise<boolean>;
   deleteTicket: (id: string) => Promise<boolean>;
+  archiveTicket: (id: string) => Promise<boolean>;
+  restoreTicket: (id: string) => Promise<boolean>;
   addAttachmentsToTicket: (ticketId: string, drafts: PendingAttachmentDraft[]) => Promise<void>;
   deleteAttachment: (attachment: TicketAttachment) => Promise<void>;
 
@@ -207,6 +233,13 @@ export interface AppContextValue {
   saveAsset: (input: SaveAssetInput) => Promise<Asset | null>;
   changeAssetCondition: (asset: Asset, condition: AssetCondition) => Promise<boolean>;
   deleteAsset: (id: string) => Promise<boolean>;
+  archiveAsset: (id: string) => Promise<boolean>;
+  restoreAsset: (id: string) => Promise<boolean>;
+  addAssetScanNote: (input: {
+    asset: Asset;
+    note: string;
+    condition?: AssetCondition;
+  }) => Promise<boolean>;
   findAssetByCode: (code: string) => Asset | undefined;
 
   // User & Role Actions
@@ -814,8 +847,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [connectionMode]);
 
   // Supabase Realtime sync across Web Netlify & Android APK
+  const currentUserId = currentUser?.id || null;
   useEffect(() => {
-    if (connectionMode !== 'supabase' || !currentUser || !isOnline) {
+    if (connectionMode !== 'supabase' || !currentUserId || !isOnline) {
       setRealtimeStatus('offline');
       return;
     }
@@ -826,7 +860,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const scheduleRefresh = () => {
       if (debounceTimer) window.clearTimeout(debounceTimer);
       debounceTimer = window.setTimeout(() => {
-        void loadSupabaseData(currentUser.id).catch(() => {});
+        void loadSupabaseData(currentUserId).catch(() => {});
       }, 450);
     };
 
@@ -849,7 +883,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (debounceTimer) window.clearTimeout(debounceTimer);
       void client.removeChannel(channel);
     };
-  }, [connectionMode, currentUser, isOnline, loadSupabaseData]);
+  }, [connectionMode, currentUserId, isOnline, loadSupabaseData]);
 
   // Sync queued offline actions automatically when back online
   const syncOfflineQueue = useCallback(async () => {
@@ -873,11 +907,105 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           synced += 1;
         } else if (item.type === 'CHANGE_ASSET_CONDITION' && assetsSchemaReady) {
           const p = item.payload as { condition: AssetCondition };
-          const { error } = await client
+          const nextLifecycle = conditionToLifecycleStatus(p.condition);
+          let { error } = await client
             .from('assets')
-            .update({ condition: p.condition, updated_at: new Date().toISOString() })
+            .update({
+              condition: p.condition,
+              lifecycle_status: nextLifecycle,
+              updated_at: new Date().toISOString(),
+            })
             .eq('id', item.targetId);
+          if (
+            error &&
+            (error.code === '42703' ||
+              error.code === 'PGRST204' ||
+              (error.message || '').includes('lifecycle_status'))
+          ) {
+            const retryRes = await client
+              .from('assets')
+              .update({ condition: p.condition, updated_at: new Date().toISOString() })
+              .eq('id', item.targetId);
+            error = retryRes.error;
+          }
           if (error) throw error;
+          removeOfflineAction(item.id);
+          synced += 1;
+        } else if (item.type === 'CREATE_TICKET') {
+          const draft = item.payload as Partial<Ticket>;
+          const insertPayload: Record<string, unknown> = {
+            ticket_code: draft.ticket_code,
+            title: draft.title,
+            source: draft.source,
+            reporter_name: draft.reporter_name,
+            reporter_division: draft.reporter_division,
+            location_asset: draft.location_asset,
+            category: draft.category,
+            priority: draft.priority,
+            status: draft.status || 'Open',
+            notes: draft.notes || '',
+            solution: draft.solution || '',
+            started_at: draft.started_at || new Date().toISOString(),
+            resolved_at: draft.resolved_at || null,
+            pic_id: draft.pic_id || null,
+            pic_name: draft.pic_name || '',
+            created_by: draft.created_by || currentUser.id,
+          };
+          if (assetsSchemaReady && draft.asset_id) {
+            insertPayload.asset_id = draft.asset_id;
+          }
+          if (draft.asset_code) insertPayload.asset_code = draft.asset_code;
+          if (draft.resolution_note) insertPayload.resolution_note = draft.resolution_note;
+
+          let { error } = await client.from('tickets').insert(insertPayload);
+          if (
+            error &&
+            (error.code === '42703' ||
+              error.code === 'PGRST204' ||
+              (error.message || '').includes('asset_code') ||
+              (error.message || '').includes('resolution_note'))
+          ) {
+            delete insertPayload.asset_code;
+            delete insertPayload.resolution_note;
+            const retryRes = await client.from('tickets').insert(insertPayload);
+            error = retryRes.error;
+          }
+          if (error && error.code === '23505' && (error.message || '').includes('ticket_code')) {
+            insertPayload.ticket_code = `IT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}-${Math.random().toString(36).slice(2, 4).toUpperCase()}`;
+            const retryDup = await client.from('tickets').insert(insertPayload);
+            error = retryDup.error;
+          }
+          if (error) throw error;
+          await deleteLocalItem('tickets', item.targetId).catch(() => {});
+          removeOfflineAction(item.id);
+          synced += 1;
+        } else if (item.type === 'ASSET_SCAN_NOTE' && assetsSchemaReady) {
+          const notePayload = item.payload as OfflineScanNotePayload;
+          const { error: noteErr } = await client.from('asset_scan_notes').insert({
+            asset_id: notePayload.asset_id,
+            asset_code: notePayload.asset_code,
+            note: notePayload.note,
+            condition: notePayload.condition || null,
+            actor_id: notePayload.actor_id || currentUser.id,
+            actor_name: notePayload.actor_name || currentUser.full_name,
+          });
+          if (
+            noteErr &&
+            noteErr.code !== '42P01' &&
+            noteErr.code !== 'PGRST205'
+          ) {
+            throw noteErr;
+          }
+          // Also record in asset_history so note appears even if 010 migration pending
+          await client.from('asset_history').insert({
+            asset_id: notePayload.asset_id,
+            actor_id: notePayload.actor_id || currentUser.id,
+            actor_name: notePayload.actor_name || currentUser.full_name,
+            action: 'Catatan scan lapangan',
+            field_changed: 'scan_note',
+            old_value: null,
+            new_value: notePayload.note,
+          });
           removeOfflineAction(item.id);
           synced += 1;
         }
@@ -1104,13 +1232,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return roles.find((r) => r.id === roleId) || null;
   }, [currentUser?.role_id, roles, simulatedRoleId]);
 
+  const roleReady = Boolean(currentUser && effectiveRole && roles.length > 0 && !loadingData);
+  const isTicketStaff = useMemo(() => isTicketStaffRole(effectiveRole), [effectiveRole]);
+  const isSupervisor = useMemo(() => isSupervisorRole(effectiveRole), [effectiveRole]);
+  const isRegularUser = useMemo(() => isRegularUserRole(effectiveRole), [effectiveRole]);
+  const isAdmin = useMemo(() => effectiveRole?.slug === 'admin_it', [effectiveRole]);
+
   const can = useCallback(
     (module: AppModule, action: PermissionAction = 'view'): boolean => {
-      const roleId = simulatedRoleId || currentUser?.role_id;
-      if (!roleId) return false;
+      if (!currentUser || roles.length === 0 || !effectiveRole) return false;
+      const roleId = effectiveRole.id;
       const perm = permissions.find((p) => p.role_id === roleId && p.module === module);
       if (!perm) {
-        const slug = roles.find((r) => r.id === roleId)?.slug || '';
+        const slug = (effectiveRole.slug || '').trim().toLowerCase();
+        if (isRegularUserRole(effectiveRole)) {
+          if (module === 'tickets') {
+            return action === 'view' || action === 'create' || action === 'edit' || action === 'delete';
+          }
+          if (module === 'quick_log') {
+            return action === 'view' || action === 'create';
+          }
+          return false;
+        }
         if (module === 'assets' || module === 'scan_asset') {
           if (slug === 'admin_it') return true;
           if (slug === 'technician') return action !== 'delete';
@@ -1124,7 +1267,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return slug === 'admin_it';
         }
         if (module === 'shift_schedule') {
-          return Boolean(currentUser);
+          if (slug === 'admin_it') return true;
+          if (slug === 'technician' || slug === 'supervisor') {
+            return action === 'view' || action === 'export';
+          }
+          return false;
         }
         return false;
       }
@@ -1143,20 +1290,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           return false;
       }
     },
-    [currentUser?.role_id, permissions, roles, simulatedRoleId]
+    [currentUser, effectiveRole, permissions, roles.length]
   );
 
-  // Automatically redirect back to home launcher if current module becomes forbidden after role switch
+  const canChangeTicketStatus = useMemo(
+    () => roleReady && isTicketStaff && can('tickets', 'edit'),
+    [can, isTicketStaff, roleReady]
+  );
+
+  // Automatically redirect back to home launcher if current module becomes forbidden after role load/switch
   useEffect(() => {
     if (!currentUser || activeTab === 'home') return;
+    if (!roleReady) return;
     if (activeTab === 'asset_detail') {
-      if (!can('assets', 'view') && !can('scan_asset', 'view')) {
+      const canScanOrReport =
+        can('assets', 'view') ||
+        can('scan_asset', 'view') ||
+        (!isSupervisor && (can('quick_log', 'create') || can('tickets', 'create')));
+      if (!canScanOrReport) {
         setActiveTab('home');
       }
       return;
     }
-    if (activeTab === 'history' || activeTab === 'reports') {
-      if (!can('tickets', 'view') && !can('dashboard', 'view') && !can('dashboard', 'export')) {
+    if (activeTab === 'reports') {
+      const canOpenReports =
+        can('dashboard', 'export') ||
+        can('tickets', 'export') ||
+        (!isRegularUser && (can('tickets', 'view') || can('dashboard', 'view')));
+      if (!canOpenReports) {
+        setActiveTab('home');
+      }
+      return;
+    }
+    if (activeTab === 'history') {
+      const canOpenHistory =
+        !isRegularUser && (can('tickets', 'view') || can('dashboard', 'view'));
+      if (!canOpenHistory) {
         setActiveTab('home');
       }
       return;
@@ -1164,21 +1333,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!can(activeTab, 'view')) {
       setActiveTab('home');
     }
-  }, [activeTab, can, currentUser, setActiveTab]);
+  }, [activeTab, can, currentUser, isRegularUser, isSupervisor, roleReady, setActiveTab]);
 
-  // Merge attachments onto tickets for easy UI reading
+  // Merge attachments onto tickets for easy UI reading (strictly scoped by role/ownership)
   const ticketsWithAttachments = useMemo(() => {
+    if (!currentUser || !effectiveRole) return [];
+    const visibleRaw = isRegularUser
+      ? tickets.filter((t) => isTicketOwnedByUser(t, currentUser.id))
+      : tickets;
     const byTicket = new Map<string, TicketAttachment[]>();
     for (const att of attachments) {
       const list = byTicket.get(att.ticket_id) || [];
       list.push(att);
       byTicket.set(att.ticket_id, list);
     }
-    return tickets.map((t) => ({
+    return visibleRaw.map((t) => ({
       ...t,
       attachments: byTicket.get(t.id) || [],
     }));
-  }, [attachments, tickets]);
+  }, [attachments, currentUser, effectiveRole, isRegularUser, tickets]);
+
+  const scopedTicketIdSet = useMemo(
+    () => new Set(ticketsWithAttachments.map((t) => t.id)),
+    [ticketsWithAttachments]
+  );
+
+  const scopedHistory = useMemo(() => {
+    if (!currentUser || !effectiveRole) return [];
+    if (!isRegularUser) return history;
+    return history.filter((h) => scopedTicketIdSet.has(h.ticket_id));
+  }, [currentUser, effectiveRole, history, isRegularUser, scopedTicketIdSet]);
+
+  const scopedAttachments = useMemo(() => {
+    if (!currentUser || !effectiveRole) return [];
+    if (!isRegularUser) return attachments;
+    return attachments.filter((a) => scopedTicketIdSet.has(a.ticket_id));
+  }, [attachments, currentUser, effectiveRole, isRegularUser, scopedTicketIdSet]);
 
   // Add attachments helper
   const uploadAttachmentsInternal = useCallback(
@@ -1268,8 +1458,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       action: string,
       fieldChanged: string | null,
       oldValue: string | null,
-      newValue: string | null
+      newValue: string | null,
+      note?: string | null
     ) => {
+      const cleanNote = note && note.trim() ? note.trim() : null;
       const entry: TicketHistory = {
         id: genId('hst'),
         ticket_id: ticketId,
@@ -1279,25 +1471,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         field_changed: fieldChanged,
         old_value: oldValue,
         new_value: newValue,
+        note: cleanNote,
         created_at: new Date().toISOString(),
       };
 
       if (connectionMode === 'supabase') {
-        const { data, error } = await getSupabaseClient()
+        const client = getSupabaseClient();
+        const rowPayload: Record<string, unknown> = {
+          ticket_id: entry.ticket_id,
+          actor_id: entry.actor_id,
+          actor_name: entry.actor_name,
+          action: entry.action,
+          field_changed: entry.field_changed,
+          old_value: entry.old_value,
+          new_value: entry.new_value,
+          ...(cleanNote ? { note: cleanNote } : {}),
+        };
+        let { data, error } = await client
           .from('ticket_history')
-          .insert({
-            ticket_id: entry.ticket_id,
-            actor_id: entry.actor_id,
-            actor_name: entry.actor_name,
-            action: entry.action,
-            field_changed: entry.field_changed,
-            old_value: entry.old_value,
-            new_value: entry.new_value,
-          })
+          .insert(rowPayload)
           .select('*')
           .single();
+        if (error && cleanNote && (error.code === '42703' || error.code === 'PGRST204' || (error.message || '').includes('note'))) {
+          delete rowPayload.note;
+          const retry = await client
+            .from('ticket_history')
+            .insert(rowPayload)
+            .select('*')
+            .single();
+          data = retry.data;
+          error = retry.error;
+        }
         if (!error && data) {
-          setHistory((prev) => [data as TicketHistory, ...prev]);
+          setHistory((prev) => [{ ...(data as TicketHistory), note: (data as TicketHistory).note ?? cleanNote }, ...prev]);
         }
       } else {
         await putLocalItem('ticket_history', entry);
@@ -1309,8 +1515,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const createTicket = useCallback(
     async (input: CreateTicketInput): Promise<Ticket | null> => {
+      if (!currentUser) {
+        pushToast('error', 'Sesi login tidak ditemukan. Silakan masuk kembali.');
+        return null;
+      }
+      if (isSupervisor) {
+        pushToast('error', 'Role Supervisor / Viewer hanya memiliki akses baca dan tidak dapat membuat tiket.');
+        return null;
+      }
+      if (!can('quick_log', 'create') && !can('tickets', 'create')) {
+        pushToast('error', 'Role Anda tidak memiliki izin membuat tiket baru.');
+        return null;
+      }
+
+      const safeStatus: TicketStatus = isTicketStaff ? input.status : 'Open';
+      const safeResolution = !isTicketStaff
+        ? ''
+        : (input.resolution_note ?? input.solution ?? '').trim();
+      const safeStartedAt = input.started_at || new Date().toISOString();
+      const safeResolvedAt = !isTicketStaff
+        ? null
+        : safeStatus === 'Resolved'
+        ? input.resolved_at || new Date().toISOString()
+        : input.resolved_at || null;
+
+      if (isTicketStaff && safeStatus === 'Resolved' && !safeResolution) {
+        pushToast(
+          'error',
+          'Catatan penyelesaian / tindakan yang dilakukan wajib diisi untuk status Resolved.'
+        );
+        return null;
+      }
+
+      const resolvedAssetCode =
+        (input.asset_code || '').trim() ||
+        (input.asset_id
+          ? assets.find((a) => a.id === input.asset_id)?.asset_code || ''
+          : '');
+
+      const validation = validateTicketFields(
+        {
+          title: input.title,
+          category: input.category,
+          reporter_name: input.reporter_name,
+          reporter_division: input.reporter_division,
+          location_asset: input.location_asset,
+          notes: input.notes,
+          solution: safeResolution,
+          started_at: safeStartedAt,
+          resolved_at: safeResolvedAt,
+        },
+        { requireReporter: true, requireNotes: isRegularUser }
+      );
+      if (!validation.valid) {
+        pushToast('error', validation.firstError || 'Periksa kembali isian formulir tiket.');
+        return null;
+      }
+
       const nowIso = new Date().toISOString();
-      const ticketCode = generateTicketCode(tickets);
+      let ticketCode = generateTicketCode(tickets);
       const newTicket: Ticket = {
         id: genId('tkt'),
         ticket_code: ticketCode,
@@ -1320,52 +1583,124 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         reporter_division: input.reporter_division.trim(),
         location_asset: input.location_asset.trim(),
         asset_id: input.asset_id || null,
-        category: input.category,
+        asset_code: resolvedAssetCode || null,
+        category: input.category.trim(),
         priority: input.priority,
-        status: input.status,
+        status: safeStatus,
         notes: input.notes.trim(),
-        solution: input.solution.trim(),
-        started_at: input.started_at || nowIso,
-        resolved_at:
-          input.status === 'Resolved' ? input.resolved_at || nowIso : input.resolved_at || null,
-        pic_id: input.pic_id,
-        pic_name: input.pic_name.trim() || currentUser?.full_name || '',
-        created_by: currentUser?.id || null,
+        solution: safeResolution,
+        resolution_note: safeResolution,
+        started_at: safeStartedAt,
+        resolved_at: safeResolvedAt,
+        pic_id: !isTicketStaff ? null : input.pic_id,
+        pic_name: !isTicketStaff ? '' : input.pic_name.trim() || currentUser.full_name || '',
+        created_by: currentUser.id,
         created_at: nowIso,
         updated_at: nowIso,
       };
 
       try {
         let savedTicket = newTicket;
+        if (connectionMode === 'supabase' && !isOnline) {
+          const nextQueue = enqueueOfflineAction({
+            type: 'CREATE_TICKET',
+            targetId: newTicket.id,
+            payload: newTicket,
+            label: `Draft tiket baru: ${newTicket.title.slice(0, 40)}`,
+          });
+          setOfflineQueueCount(nextQueue.length);
+          await putLocalItem('tickets', newTicket);
+          setTickets((prev) => [newTicket, ...prev]);
+          pushToast(
+            'info',
+            input.attachments.length > 0
+              ? 'Offline: tiket masuk antrean lokal (lampiran foto dapat ditambahkan setelah online).'
+              : 'Offline: tiket masuk antrean lokal & otomatis tersinkron saat online.'
+          );
+          return newTicket;
+        }
         if (connectionMode === 'supabase') {
-          const payload: Record<string, unknown> = {
-            ticket_code: newTicket.ticket_code,
-            title: newTicket.title,
-            source: newTicket.source,
-            reporter_name: newTicket.reporter_name,
-            reporter_division: newTicket.reporter_division,
-            location_asset: newTicket.location_asset,
-            category: newTicket.category,
-            priority: newTicket.priority,
-            status: newTicket.status,
-            notes: newTicket.notes,
-            solution: newTicket.solution,
-            started_at: newTicket.started_at,
-            resolved_at: newTicket.resolved_at,
-            pic_id: newTicket.pic_id,
-            pic_name: newTicket.pic_name,
-            created_by: newTicket.created_by,
-          };
-          if (assetsSchemaReady && newTicket.asset_id) {
-            payload.asset_id = newTicket.asset_id;
+          const client = getSupabaseClient();
+          // Ask DB RPC for next global sequential code (safe under RLS for role "user")
+          try {
+            const { data: rpcCode, error: rpcErr } = await client.rpc('next_ticket_code');
+            if (!rpcErr && typeof rpcCode === 'string' && rpcCode.trim()) {
+              ticketCode = rpcCode.trim();
+            }
+          } catch {
+            // migration 007 RPC may not exist yet — fallback with collision retry below
           }
-          const { data, error } = await getSupabaseClient()
-            .from('tickets')
-            .insert(payload)
-            .select('*')
-            .single();
-          if (error) throw error;
-          savedTicket = data as Ticket;
+
+          let insertedData: Ticket | null = null;
+          let lastError: unknown = null;
+          let includeOptional009 = true;
+          for (let attempt = 0; attempt < 4; attempt++) {
+            const candidateCode =
+              attempt === 0
+                ? ticketCode
+                : `IT-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}-${Math.random()
+                    .toString(36)
+                    .slice(2, 4)
+                    .toUpperCase()}`;
+            const payload: Record<string, unknown> = {
+              ticket_code: candidateCode,
+              title: newTicket.title,
+              source: newTicket.source,
+              reporter_name: newTicket.reporter_name,
+              reporter_division: newTicket.reporter_division,
+              location_asset: newTicket.location_asset,
+              category: newTicket.category,
+              priority: newTicket.priority,
+              status: newTicket.status,
+              notes: newTicket.notes,
+              solution: newTicket.solution,
+              started_at: newTicket.started_at,
+              resolved_at: newTicket.resolved_at,
+              pic_id: newTicket.pic_id,
+              pic_name: newTicket.pic_name,
+              created_by: newTicket.created_by,
+            };
+            if (assetsSchemaReady && newTicket.asset_id) {
+              payload.asset_id = newTicket.asset_id;
+            }
+            if (includeOptional009) {
+              if (newTicket.asset_code) payload.asset_code = newTicket.asset_code;
+              if (newTicket.resolution_note) payload.resolution_note = newTicket.resolution_note;
+            }
+            const { data, error } = await client
+              .from('tickets')
+              .insert(payload)
+              .select('*')
+              .single();
+            if (!error && data) {
+              insertedData = {
+                ...(data as Ticket),
+                asset_code: (data as Ticket).asset_code ?? newTicket.asset_code ?? null,
+                resolution_note:
+                  (data as Ticket).resolution_note ?? newTicket.resolution_note ?? newTicket.solution,
+              };
+              break;
+            }
+            lastError = error;
+            const pgCode = (error as { code?: string } | null)?.code;
+            const errMsg = (error as { message?: string } | null)?.message || '';
+            if (
+              includeOptional009 &&
+              (pgCode === '42703' ||
+                pgCode === 'PGRST204' ||
+                errMsg.includes('asset_code') ||
+                errMsg.includes('resolution_note'))
+            ) {
+              includeOptional009 = false;
+              continue;
+            }
+            if (pgCode === '23505' && errMsg.includes('ticket_code')) {
+              continue;
+            }
+            throw error;
+          }
+          if (!insertedData) throw lastError || new Error('Gagal menyimpan tiket.');
+          savedTicket = insertedData;
         } else {
           await putLocalItem('tickets', savedTicket);
         }
@@ -1384,7 +1719,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           `Tiket dibuat (${savedTicket.source})`,
           'status',
           null,
-          savedTicket.status
+          savedTicket.status,
+          savedTicket.status === 'Resolved' ? savedTicket.resolution_note || savedTicket.solution : null
         );
 
         pushToast('success', `Tiket ${savedTicket.ticket_code} berhasil disimpan.`);
@@ -1396,10 +1732,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     },
     [
+      assets,
       assetsSchemaReady,
+      can,
       connectionMode,
-      currentUser?.full_name,
-      currentUser?.id,
+      currentUser,
+      isOnline,
+      isRegularUser,
+      isSupervisor,
+      isTicketStaff,
       pushToast,
       recordHistoryInternal,
       tickets,
@@ -1412,9 +1753,122 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const existing = tickets.find((t) => t.id === id);
       if (!existing) return false;
 
+      if (isSupervisor) {
+        pushToast('error', 'Role Supervisor / Viewer hanya memiliki akses baca dan tidak dapat mengubah tiket.');
+        return false;
+      }
+
+      if (!can('tickets', 'edit')) {
+        pushToast('error', 'Role Anda tidak memiliki izin untuk mengubah tiket.');
+        return false;
+      }
+
+      if (!isTicketStaff) {
+        if (!isTicketOwnedByUser(existing, currentUser?.id)) {
+          pushToast('error', 'Anda hanya dapat mengedit tiket milik Anda sendiri.');
+          return false;
+        }
+        if (!isTicketOpenStatus(existing)) {
+          pushToast(
+            'error',
+            `Tiket berstatus ${existing.status} sudah dikunci oleh sistem dan tidak dapat diubah lagi.`
+          );
+          return false;
+        }
+        if (patch.status && patch.status !== 'Open') {
+          pushToast('error', 'Hanya Admin IT dan Teknisi / Staff IT yang diizinkan mengubah status tiket.');
+          return false;
+        }
+      }
+
+      const nextTitle = patch.title !== undefined ? patch.title.trim() : existing.title;
+      const nextCategory = patch.category !== undefined ? patch.category.trim() : existing.category;
+      const nextReporter =
+        patch.reporter_name !== undefined ? patch.reporter_name.trim() : existing.reporter_name;
+      const nextDivision =
+        patch.reporter_division !== undefined
+          ? patch.reporter_division.trim()
+          : existing.reporter_division;
+      const nextLocation =
+        patch.location_asset !== undefined ? patch.location_asset.trim() : existing.location_asset;
+      const nextNotes = patch.notes !== undefined ? patch.notes.trim() : existing.notes;
+      const nextSolution = isRegularUser
+        ? existing.solution
+        : patch.resolution_note !== undefined
+        ? patch.resolution_note.trim()
+        : patch.solution !== undefined
+        ? patch.solution.trim()
+        : (existing.resolution_note || existing.solution || '').trim();
+      const nextStartedAt = patch.started_at !== undefined ? patch.started_at : existing.started_at;
+      const nextResolvedAt = isRegularUser
+        ? existing.resolved_at
+        : patch.resolved_at !== undefined
+        ? patch.resolved_at
+        : existing.resolved_at;
+
+      if (
+        isTicketStaff &&
+        patch.status === 'Resolved' &&
+        existing.status !== 'Resolved' &&
+        !nextSolution.trim()
+      ) {
+        pushToast(
+          'error',
+          'Catatan penyelesaian / tindakan yang dilakukan wajib diisi sebelum menandai tiket Resolved.'
+        );
+        return false;
+      }
+
+      const validation = validateTicketFields(
+        {
+          title: nextTitle,
+          category: nextCategory,
+          reporter_name: nextReporter,
+          reporter_division: nextDivision,
+          location_asset: nextLocation,
+          notes: nextNotes,
+          solution: nextSolution,
+          started_at: nextStartedAt,
+          resolved_at: nextResolvedAt,
+        },
+        {
+          requireReporter: true,
+          requireNotes: isRegularUser,
+        }
+      );
+      if (!validation.valid) {
+        pushToast('error', validation.firstError || 'Periksa kembali data tiket.');
+        return false;
+      }
+
       const updatedAt = new Date().toISOString();
-      const nextPatch: Partial<Ticket> = { ...patch, updated_at: updatedAt };
-      if (patch.status === 'Resolved' && !existing.resolved_at && !patch.resolved_at) {
+      const resolutionTouched =
+        patch.solution !== undefined || patch.resolution_note !== undefined;
+      const nextPatch: Partial<Ticket> = isRegularUser
+        ? {
+            title: nextTitle,
+            category: nextCategory,
+            reporter_division: nextDivision,
+            location_asset: nextLocation,
+            priority: patch.priority ?? existing.priority,
+            notes: nextNotes,
+            updated_at: updatedAt,
+          }
+        : {
+            ...patch,
+            ...(patch.title !== undefined ? { title: nextTitle } : {}),
+            ...(patch.category !== undefined ? { category: nextCategory } : {}),
+            ...(patch.reporter_name !== undefined ? { reporter_name: nextReporter } : {}),
+            ...(patch.reporter_division !== undefined ? { reporter_division: nextDivision } : {}),
+            ...(patch.location_asset !== undefined ? { location_asset: nextLocation } : {}),
+            ...(patch.notes !== undefined ? { notes: nextNotes } : {}),
+            ...(resolutionTouched
+              ? { solution: nextSolution, resolution_note: nextSolution }
+              : {}),
+            updated_at: updatedAt,
+          };
+
+      if (!isRegularUser && patch.status === 'Resolved' && !existing.resolved_at && !patch.resolved_at) {
         nextPatch.resolved_at = updatedAt;
       }
 
@@ -1436,14 +1890,43 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         if (connectionMode === 'supabase') {
+          const client = getSupabaseClient();
           const cleanPayload: Record<string, unknown> = { ...nextPatch };
           delete cleanPayload.attachments;
           delete cleanPayload.id;
-          const { error } = await getSupabaseClient()
-            .from('tickets')
-            .update(cleanPayload)
-            .eq('id', id);
+          delete cleanPayload.created_by;
+          let query = client.from('tickets').update(cleanPayload).eq('id', id);
+          if (!isTicketStaff && currentUser?.id) {
+            query = query.eq('created_by', currentUser.id).eq('status', 'Open');
+          }
+          let { data: updatedRows, error } = await query.select('id');
+          if (
+            error &&
+            (error.code === '42703' ||
+              error.code === 'PGRST204' ||
+              (error.message || '').includes('resolution_note') ||
+              (error.message || '').includes('asset_code'))
+          ) {
+            delete cleanPayload.resolution_note;
+            delete cleanPayload.asset_code;
+            let retryQuery = client.from('tickets').update(cleanPayload).eq('id', id);
+            if (!isTicketStaff && currentUser?.id) {
+              retryQuery = retryQuery.eq('created_by', currentUser.id).eq('status', 'Open');
+            }
+            const retryRes = await retryQuery.select('id');
+            updatedRows = retryRes.data;
+            error = retryRes.error;
+          }
           if (error) throw error;
+          if (!updatedRows || updatedRows.length === 0) {
+            pushToast(
+              'error',
+              !isTicketStaff
+                ? 'Tiket tidak dapat diubah karena sudah diproses Tim IT atau bukan milik Anda.'
+                : 'Tidak ada tiket yang diperbarui (akses ditolak atau tiket sudah dihapus).'
+            );
+            return false;
+          }
         } else {
           await putLocalItem('tickets', { ...existing, ...nextPatch });
         }
@@ -1452,13 +1935,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           prev.map((t) => (t.id === id ? { ...t, ...nextPatch } : t))
         );
 
-        if (patch.status && patch.status !== existing.status) {
+        if (!isRegularUser && patch.status && patch.status !== existing.status) {
           await recordHistoryInternal(
             id,
             actionLabel || 'Status diperbarui',
             'status',
             existing.status,
-            patch.status
+            patch.status,
+            patch.status === 'Resolved' ? nextSolution : null
           );
         } else if (patch.priority && patch.priority !== existing.priority) {
           await recordHistoryInternal(
@@ -1468,7 +1952,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             existing.priority,
             patch.priority
           );
-        } else if (patch.pic_name && patch.pic_name !== existing.pic_name) {
+        } else if (!isRegularUser && patch.pic_name && patch.pic_name !== existing.pic_name) {
           await recordHistoryInternal(
             id,
             actionLabel || 'PIC dialihkan',
@@ -1482,7 +1966,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             actionLabel || 'Detail tiket diperbarui',
             'notes',
             null,
-            patch.solution ? 'Solusi diperbarui' : null
+            !isRegularUser && resolutionTouched ? 'Solusi diperbarui' : null
           );
         }
 
@@ -1493,14 +1977,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [connectionMode, pushToast, recordHistoryInternal, tickets]
+    [can, connectionMode, currentUser?.id, isOnline, isRegularUser, isSupervisor, isTicketStaff, pushToast, recordHistoryInternal, tickets]
   );
 
   const advanceTicketStatus = useCallback(
-    async (ticket: Ticket) => {
+    async (ticket: Ticket, resolutionNote?: string): Promise<boolean> => {
+      if (!isTicketStaff) {
+        pushToast('error', 'Hanya Admin IT dan Teknisi / Staff IT yang boleh mengubah status tiket.');
+        return false;
+      }
       if (!can('tickets', 'edit')) {
         pushToast('error', 'Role Anda hanya memiliki akses baca.');
-        return;
+        return false;
       }
       const nextMap: Record<TicketStatus, TicketStatus> = {
         Open: 'In Progress',
@@ -1509,24 +1997,75 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Resolved: 'Open',
       };
       const nextStatus = nextMap[ticket.status];
-      await updateTicket(
+      const cleanNote = (resolutionNote || '').trim();
+      if (nextStatus === 'Resolved' && !cleanNote) {
+        pushToast(
+          'error',
+          'Catatan penyelesaian / tindakan yang dilakukan wajib diisi sebelum menandai tiket Resolved.'
+        );
+        return false;
+      }
+      return updateTicket(
         ticket.id,
         {
           status: nextStatus,
-          resolved_at: nextStatus === 'Resolved' ? new Date().toISOString() : null,
+          ...(nextStatus === 'Resolved'
+            ? {
+                resolved_at: new Date().toISOString(),
+                resolution_note: cleanNote,
+                solution: cleanNote,
+              }
+            : { resolved_at: null }),
         },
         `Status cepat: ${ticket.status} -> ${nextStatus}`
       );
     },
-    [can, pushToast, updateTicket]
+    [can, isTicketStaff, pushToast, updateTicket]
   );
 
   const deleteTicket = useCallback(
     async (id: string): Promise<boolean> => {
+      const targetTicket = tickets.find((t) => t.id === id);
+      if (isSupervisor) {
+        pushToast('error', 'Role Supervisor / Viewer hanya memiliki akses baca dan tidak dapat menghapus tiket.');
+        return false;
+      }
+      if (!can('tickets', 'delete')) {
+        pushToast('error', 'Role Anda tidak memiliki izin untuk menghapus tiket.');
+        return false;
+      }
+      if (!isTicketStaff) {
+        if (!isTicketOwnedByUser(targetTicket, currentUser?.id)) {
+          pushToast('error', 'Anda hanya dapat menghapus atau membatalkan tiket milik Anda sendiri.');
+          return false;
+        }
+        if (!isTicketOpenStatus(targetTicket)) {
+          pushToast(
+            'error',
+            `Tiket berstatus ${targetTicket?.status || '-'} sudah dikunci dan tidak dapat dibatalkan atau dihapus lagi.`
+          );
+          return false;
+        }
+      }
       try {
         let storageWarnings: string[] = [];
         if (connectionMode === 'supabase') {
           const client = getSupabaseClient();
+          // Re-verify fresh ownership & Open-only lock BEFORE removing Storage files (race-safe)
+          if (!isTicketStaff && currentUser?.id) {
+            const { data: freshTicket, error: checkErr } = await client
+              .from('tickets')
+              .select('id, status, created_by')
+              .eq('id', id)
+              .maybeSingle();
+            if (checkErr || !freshTicket || freshTicket.created_by !== currentUser.id || freshTicket.status !== 'Open') {
+              pushToast(
+                'error',
+                'Tiket tidak dapat dibatalkan atau dihapus karena sudah diproses Tim IT atau bukan milik Anda.'
+              );
+              return false;
+            }
+          }
           const pathSet = new Set<string>();
           for (const a of attachments.filter((x) => x.ticket_id === id)) {
             if (a.file_path && !a.file_path.startsWith('local/')) {
@@ -1554,8 +2093,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               storageWarnings.push(rmErr.message);
             }
           }
-          const { error } = await client.from('tickets').delete().eq('id', id);
+          let delQuery = client.from('tickets').delete().eq('id', id);
+          if (!isTicketStaff && currentUser?.id) {
+            delQuery = delQuery.eq('created_by', currentUser.id).eq('status', 'Open');
+          }
+          const { data: deletedRows, error } = await delQuery.select('id');
           if (error) throw error;
+          if (!deletedRows || deletedRows.length === 0) {
+            pushToast(
+              'error',
+              'Tiket tidak dapat dihapus (status sudah berubah atau akses ditolak).'
+            );
+            return false;
+          }
         } else {
           await deleteLocalItem('tickets', id);
           for (const h of history.filter((x) => x.ticket_id === id)) {
@@ -1565,12 +2115,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             await deleteLocalItem('ticket_attachments', a.id);
           }
         }
-        const deletedTicket = tickets.find((t) => t.id === id);
+        const deletedTicket = targetTicket;
         setTickets((prev) => prev.filter((t) => t.id !== id));
         setHistory((prev) => prev.filter((h) => h.ticket_id !== id));
         setAttachments((prev) => prev.filter((a) => a.ticket_id !== id));
         recordAdminAudit(
-          'Hapus Tiket',
+          isRegularUser ? 'Batalkan Tiket Mandiri' : 'Hapus Tiket',
           deletedTicket?.ticket_code || id,
           deletedTicket
             ? `${deletedTicket.title} (${storageWarnings.length > 0 ? 'file Storage ada peringatan' : 'berserta lampiran'})`
@@ -1590,12 +2140,114 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [attachments, connectionMode, history, pushToast, recordAdminAudit, tickets]
+    [attachments, can, connectionMode, currentUser?.id, history, isRegularUser, isSupervisor, isTicketStaff, pushToast, recordAdminAudit, tickets]
+  );
+
+  const archiveTicket = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!isAdmin) {
+        pushToast('error', 'Hanya Admin IT yang boleh mengarsipkan tiket.');
+        return false;
+      }
+      const target = tickets.find((t) => t.id === id);
+      if (!target) return false;
+      const nowIso = new Date().toISOString();
+      const patch = {
+        is_archived: true,
+        archived_at: nowIso,
+        archived_by: currentUser?.id || null,
+        updated_at: nowIso,
+      };
+      try {
+        if (connectionMode === 'supabase') {
+          const { error } = await getSupabaseClient()
+            .from('tickets')
+            .update(patch)
+            .eq('id', id);
+          if (error) {
+            if (error.code === '42703' || error.code === 'PGRST204') {
+              pushToast(
+                'error',
+                'Kolom arsip belum tersedia di Supabase. Jalankan Migrasi 010 terlebih dahulu.'
+              );
+              return false;
+            }
+            throw error;
+          }
+        } else {
+          await putLocalItem('tickets', { ...target, ...patch });
+        }
+        setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+        recordAdminAudit('Arsipkan Tiket', target.ticket_code, target.title);
+        pushToast('success', `Tiket ${target.ticket_code} dipindahkan ke arsip.`);
+        return true;
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Gagal mengarsipkan tiket.');
+        return false;
+      }
+    },
+    [connectionMode, currentUser?.id, isAdmin, pushToast, recordAdminAudit, tickets]
+  );
+
+  const restoreTicket = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!isAdmin) {
+        pushToast('error', 'Hanya Admin IT yang boleh memulihkan tiket dari arsip.');
+        return false;
+      }
+      const target = tickets.find((t) => t.id === id);
+      if (!target) return false;
+      const nowIso = new Date().toISOString();
+      const patch = {
+        is_archived: false,
+        archived_at: null,
+        archived_by: null,
+        updated_at: nowIso,
+      };
+      try {
+        if (connectionMode === 'supabase') {
+          const { error } = await getSupabaseClient()
+            .from('tickets')
+            .update(patch)
+            .eq('id', id);
+          if (error) throw error;
+        } else {
+          await putLocalItem('tickets', { ...target, ...patch });
+        }
+        setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, ...patch } : t)));
+        recordAdminAudit('Pulihkan Tiket', target.ticket_code, target.title);
+        pushToast('success', `Tiket ${target.ticket_code} dipulihkan dari arsip.`);
+        return true;
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Gagal memulihkan tiket.');
+        return false;
+      }
+    },
+    [connectionMode, isAdmin, pushToast, recordAdminAudit, tickets]
   );
 
   const addAttachmentsToTicket = useCallback(
     async (ticketId: string, drafts: PendingAttachmentDraft[]) => {
       if (drafts.length === 0) return;
+      const targetTicket = tickets.find((t) => t.id === ticketId);
+      if (isSupervisor) {
+        pushToast('error', 'Role Supervisor / Viewer hanya memiliki akses baca.');
+        return;
+      }
+      if (!can('tickets', 'edit') && !can('quick_log', 'create')) {
+        pushToast('error', 'Role Anda tidak memiliki izin mengunggah lampiran.');
+        return;
+      }
+      if (!isTicketStaff) {
+        if (!isTicketOwnedByUser(targetTicket, currentUser?.id)) {
+          pushToast('error', 'Anda hanya dapat menambah bukti pada tiket milik Anda sendiri.');
+          return;
+        }
+        if (!isTicketOpenStatus(targetTicket)) {
+          pushToast('error', 'Tidak dapat menambah lampiran pada tiket yang sudah diproses atau selesai.');
+          return;
+        }
+      }
       const uploaded = await uploadAttachmentsInternal(ticketId, drafts);
       if (uploaded.length > 0) {
         setAttachments((prev) => [...uploaded, ...prev]);
@@ -1609,11 +2261,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('success', `${uploaded.length} bukti foto/screenshot berhasil ditambahkan.`);
       }
     },
-    [pushToast, recordHistoryInternal, uploadAttachmentsInternal]
+    [can, currentUser?.id, isSupervisor, isTicketStaff, pushToast, recordHistoryInternal, tickets, uploadAttachmentsInternal]
   );
 
   const deleteAttachment = useCallback(
     async (attachment: TicketAttachment) => {
+      const targetTicket = tickets.find((t) => t.id === attachment.ticket_id);
+      if (isSupervisor) {
+        pushToast('error', 'Role Supervisor / Viewer hanya memiliki akses baca.');
+        return;
+      }
+      if (!can('tickets', 'delete') && !can('tickets', 'edit')) {
+        pushToast('error', 'Role Anda tidak memiliki izin menghapus lampiran.');
+        return;
+      }
+      if (!isTicketStaff) {
+        if (!isTicketOwnedByUser(targetTicket, currentUser?.id)) {
+          pushToast('error', 'Anda hanya dapat menghapus lampiran pada tiket milik Anda sendiri.');
+          return;
+        }
+        if (!isTicketOpenStatus(targetTicket)) {
+          pushToast('error', 'Tidak dapat menghapus lampiran pada tiket yang sudah diproses atau selesai.');
+          return;
+        }
+      }
       try {
         let storageErrMsg = '';
         if (connectionMode === 'supabase') {
@@ -1656,7 +2327,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('error', err instanceof Error ? err.message : 'Gagal menghapus lampiran.');
       }
     },
-    [connectionMode, pushToast, recordHistoryInternal]
+    [can, connectionMode, currentUser?.id, isSupervisor, isTicketStaff, pushToast, recordHistoryInternal, tickets]
   );
 
   const saveUserProfile = useCallback(
@@ -2426,7 +3097,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           photoUrl = input.preset_photo_token;
         }
 
-        const recordPayload = {
+        const resolvedLifecycle: AssetLifecycleStatus =
+          input.lifecycle_status || conditionToLifecycleStatus(input.condition);
+        const recordPayload: Record<string, unknown> = {
           asset_code: cleanCode,
           name: input.name.trim(),
           serial_number: input.serial_number.trim(),
@@ -2439,32 +3112,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           photo_path: photoPath,
           photo_url: photoPath && useSupabaseAssets ? '' : photoUrl,
         };
+        const optional010: Record<string, unknown> = {
+          lifecycle_status: resolvedLifecycle,
+          maintenance_interval_days:
+            input.maintenance_interval_days !== undefined ? input.maintenance_interval_days : existing?.maintenance_interval_days ?? null,
+          last_maintenance_at:
+            input.last_maintenance_at !== undefined ? input.last_maintenance_at : existing?.last_maintenance_at ?? null,
+          next_maintenance_date:
+            input.next_maintenance_date !== undefined ? input.next_maintenance_date : existing?.next_maintenance_date ?? null,
+          maintenance_notes:
+            input.maintenance_notes !== undefined ? input.maintenance_notes.trim() : existing?.maintenance_notes ?? '',
+        };
 
         let saved: Asset;
         if (useSupabaseAssets) {
           const client = getSupabaseClient();
+          const fullPayload = { ...recordPayload, ...optional010 };
           if (existing) {
-            const { data, error } = await client
+            let { data, error } = await client
               .from('assets')
-              .update(recordPayload)
+              .update(fullPayload)
               .eq('id', existing.id)
               .select('*')
               .single();
+            if (
+              error &&
+              (error.code === '42703' ||
+                error.code === 'PGRST204' ||
+                (error.message || '').includes('lifecycle_status') ||
+                (error.message || '').includes('maintenance_'))
+            ) {
+              const retryRes = await client
+                .from('assets')
+                .update(recordPayload)
+                .eq('id', existing.id)
+                .select('*')
+                .single();
+              data = retryRes.data;
+              error = retryRes.error;
+            }
             if (error) throw error;
-            saved = { ...(data as Asset), photo_url: photoUrl };
+            saved = { ...(data as Asset), ...(optional010 as Partial<Asset>), photo_url: photoUrl };
           } else {
-            const { data, error } = await client
+            let { data, error } = await client
               .from('assets')
-              .insert({ ...recordPayload, created_by: currentUser?.id || null })
+              .insert({ ...fullPayload, created_by: currentUser?.id || null })
               .select('*')
               .single();
+            if (
+              error &&
+              (error.code === '42703' ||
+                error.code === 'PGRST204' ||
+                (error.message || '').includes('lifecycle_status') ||
+                (error.message || '').includes('maintenance_'))
+            ) {
+              const retryRes = await client
+                .from('assets')
+                .insert({ ...recordPayload, created_by: currentUser?.id || null })
+                .select('*')
+                .single();
+              data = retryRes.data;
+              error = retryRes.error;
+            }
             if (error) throw error;
-            saved = { ...(data as Asset), photo_url: photoUrl };
+            saved = { ...(data as Asset), ...(optional010 as Partial<Asset>), photo_url: photoUrl };
           }
         } else {
           saved = {
             id: existing?.id || genId('ast'),
-            ...recordPayload,
+            ...(recordPayload as Omit<Asset, 'id' | 'created_by' | 'created_at' | 'updated_at'>),
+            ...(optional010 as Partial<Asset>),
             photo_url: photoUrl,
             created_by: existing?.created_by ?? currentUser?.id ?? null,
             created_at: existing?.created_at || nowIso,
@@ -2584,6 +3301,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const deleteAsset = useCallback(
     async (id: string): Promise<boolean> => {
       const target = assets.find((a) => a.id === id);
+      if (target) {
+        const codeLower = target.asset_code.toLowerCase();
+        const linkedCount = tickets.filter(
+          (t) =>
+            t.asset_id === target.id ||
+            (t.asset_code && t.asset_code.toLowerCase() === codeLower) ||
+            (t.location_asset && t.location_asset.toLowerCase().includes(codeLower))
+        ).length;
+        if (linkedCount > 0) {
+          pushToast(
+            'error',
+            `Aset ${target.asset_code} masih memiliki ${linkedCount} riwayat tiket. Arsipkan atau ubah status ke Rusak/Dihapuskan untuk menjaga histori audit.`
+          );
+          return false;
+        }
+      }
       const useSupabaseAssets = connectionMode === 'supabase' && assetsSchemaReady;
       try {
         let storageErrMsg = '';
@@ -2635,7 +3368,174 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return false;
       }
     },
-    [assetHistory, assets, assetsSchemaReady, connectionMode, pushToast, recordAdminAudit]
+    [assetHistory, assets, assetsSchemaReady, connectionMode, pushToast, recordAdminAudit, tickets]
+  );
+
+  const archiveAsset = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!isAdmin) {
+        pushToast('error', 'Hanya Admin IT yang boleh mengarsipkan aset.');
+        return false;
+      }
+      const target = assets.find((a) => a.id === id);
+      if (!target) return false;
+      const nowIso = new Date().toISOString();
+      const patch = {
+        is_archived: true,
+        archived_at: nowIso,
+        archived_by: currentUser?.id || null,
+        lifecycle_status: 'Rusak/Dihapuskan' as AssetLifecycleStatus,
+        updated_at: nowIso,
+      };
+      try {
+        if (connectionMode === 'supabase' && assetsSchemaReady) {
+          const { error } = await getSupabaseClient()
+            .from('assets')
+            .update(patch)
+            .eq('id', id);
+          if (error) {
+            if (error.code === '42703' || error.code === 'PGRST204') {
+              pushToast(
+                'error',
+                'Kolom arsip aset belum tersedia di Supabase. Jalankan Migrasi 010 terlebih dahulu.'
+              );
+              return false;
+            }
+            throw error;
+          }
+        } else {
+          await putLocalItem('assets', { ...target, ...patch });
+        }
+        setAssets((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+        await recordAssetHistoryInternal(
+          id,
+          'Aset diarsipkan (soft delete)',
+          'is_archived',
+          'false',
+          'true'
+        );
+        recordAdminAudit('Arsipkan Aset', target.asset_code, target.name);
+        pushToast('success', `Aset ${target.asset_code} dipindahkan ke arsip.`);
+        return true;
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Gagal mengarsipkan aset.');
+        return false;
+      }
+    },
+    [assets, assetsSchemaReady, connectionMode, currentUser?.id, isAdmin, pushToast, recordAdminAudit, recordAssetHistoryInternal]
+  );
+
+  const restoreAsset = useCallback(
+    async (id: string): Promise<boolean> => {
+      if (!isAdmin) {
+        pushToast('error', 'Hanya Admin IT yang boleh memulihkan aset dari arsip.');
+        return false;
+      }
+      const target = assets.find((a) => a.id === id);
+      if (!target) return false;
+      const nowIso = new Date().toISOString();
+      const restoredLifecycle = conditionToLifecycleStatus(
+        target.condition === 'Retired' ? 'Baik' : target.condition
+      );
+      const patch = {
+        is_archived: false,
+        archived_at: null,
+        archived_by: null,
+        lifecycle_status: restoredLifecycle,
+        updated_at: nowIso,
+      };
+      try {
+        if (connectionMode === 'supabase' && assetsSchemaReady) {
+          const { error } = await getSupabaseClient()
+            .from('assets')
+            .update(patch)
+            .eq('id', id);
+          if (error) throw error;
+        } else {
+          await putLocalItem('assets', { ...target, ...patch });
+        }
+        setAssets((prev) => prev.map((a) => (a.id === id ? { ...a, ...patch } : a)));
+        await recordAssetHistoryInternal(
+          id,
+          'Aset dipulihkan dari arsip',
+          'is_archived',
+          'true',
+          'false'
+        );
+        recordAdminAudit('Pulihkan Aset', target.asset_code, target.name);
+        pushToast('success', `Aset ${target.asset_code} dipulihkan dari arsip.`);
+        return true;
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Gagal memulihkan aset.');
+        return false;
+      }
+    },
+    [assets, assetsSchemaReady, connectionMode, isAdmin, pushToast, recordAdminAudit, recordAssetHistoryInternal]
+  );
+
+  const addAssetScanNote = useCallback(
+    async (input: { asset: Asset; note: string; condition?: AssetCondition }): Promise<boolean> => {
+      const cleanNote = input.note.trim();
+      if (!cleanNote) {
+        pushToast('error', 'Catatan scan atau maintenance tidak boleh kosong.');
+        return false;
+      }
+      const useSupabaseAssets = connectionMode === 'supabase' && assetsSchemaReady;
+      const payload: OfflineScanNotePayload = {
+        asset_id: input.asset.id,
+        asset_code: input.asset.asset_code,
+        note: cleanNote,
+        condition: input.condition || input.asset.condition,
+        actor_id: currentUser?.id || null,
+        actor_name: currentUser?.full_name || 'Sistem',
+      };
+      try {
+        if (useSupabaseAssets && !isOnline) {
+          const nextQueue = enqueueOfflineAction({
+            type: 'ASSET_SCAN_NOTE',
+            targetId: input.asset.id,
+            payload,
+            label: `${input.asset.asset_code}: catatan scan`,
+          });
+          setOfflineQueueCount(nextQueue.length);
+          const localHist: AssetHistory = {
+            id: genId('ash'),
+            asset_id: input.asset.id,
+            actor_id: currentUser?.id || null,
+            actor_name: currentUser?.full_name || 'Sistem',
+            action: 'Catatan scan (antrean offline)',
+            field_changed: 'scan_note',
+            old_value: null,
+            new_value: cleanNote,
+            created_at: new Date().toISOString(),
+          };
+          await putLocalItem('asset_history', localHist);
+          setAssetHistory((prev) => [localHist, ...prev]);
+          pushToast('info', 'Offline: catatan scan masuk antrean & otomatis sinkron saat online.');
+          return true;
+        }
+        if (useSupabaseAssets) {
+          const client = getSupabaseClient();
+          const { error: noteErr } = await client.from('asset_scan_notes').insert(payload);
+          if (noteErr && noteErr.code !== '42P01' && noteErr.code !== 'PGRST205') {
+            throw noteErr;
+          }
+        }
+        await recordAssetHistoryInternal(
+          input.asset.id,
+          'Catatan scan / maintenance',
+          'scan_note',
+          null,
+          cleanNote
+        );
+        pushToast('success', 'Catatan aset berhasil disimpan.');
+        return true;
+      } catch (err) {
+        pushToast('error', err instanceof Error ? err.message : 'Gagal menyimpan catatan aset.');
+        return false;
+      }
+    },
+    [assetsSchemaReady, connectionMode, currentUser?.full_name, currentUser?.id, isOnline, pushToast, recordAssetHistoryInternal]
   );
 
   const findAssetByCode = useCallback(
@@ -3023,6 +3923,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     isInitializing,
     currentUser,
     effectiveRole,
+    isRegularUser,
+    isTicketStaff,
+    isSupervisor,
+    isAdmin,
+    canChangeTicketStatus,
+    roleReady,
     simulatedRoleId,
     setSimulatedRoleId,
     loginWithSupabase,
@@ -3041,8 +3947,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     assets,
     assetHistory,
     tickets: ticketsWithAttachments,
-    history,
-    attachments,
+    history: scopedHistory,
+    attachments: scopedAttachments,
     loadingData,
     isRefreshing,
     activeTab,
@@ -3062,11 +3968,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updateTicket,
     advanceTicketStatus,
     deleteTicket,
+    archiveTicket,
+    restoreTicket,
     addAttachmentsToTicket,
     deleteAttachment,
     saveAsset,
     changeAssetCondition,
     deleteAsset,
+    archiveAsset,
+    restoreAsset,
+    addAssetScanNote,
     findAssetByCode,
     saveUserProfile,
     updateSelfProfile,

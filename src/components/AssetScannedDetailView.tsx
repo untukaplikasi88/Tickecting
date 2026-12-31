@@ -15,7 +15,12 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getConditionTextClass, resolveAssetDisplayPhoto } from '../lib/assetPresets';
+import {
+  getLifecycleBadgeClass,
+  getMaintenanceDueStatus,
+  resolveAssetDisplayPhoto,
+  resolveAssetLifecycleStatus,
+} from '../lib/assetPresets';
 import { buildAssetDetailUrl, hasRealAssetPhoto } from '../lib/assetUrl';
 import { formatDateTimeID } from '../lib/exportUtils';
 import { isSafeImageUrl } from '../lib/imageCompress';
@@ -56,11 +61,15 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
     tickets,
     divisions,
     can,
+    isTicketStaff,
+    isSupervisor,
     currentUser,
+    isOnline,
     connectionMode,
     loadingData,
     findAssetByCode,
     changeAssetCondition,
+    addAssetScanNote,
     refreshData,
     pushToast,
   } = useApp();
@@ -69,6 +78,8 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
   const [remoteHistory, setRemoteHistory] = useState<AssetHistory[]>([]);
   const [fetchingRemote, setFetchingRemote] = useState(false);
   const [updatingCondition, setUpdatingCondition] = useState(false);
+  const [scanNote, setScanNote] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   const [copiedField, setCopiedField] = useState<'code' | 'sn' | 'url' | null>(null);
   const [qrModalAsset, setQrModalAsset] = useState<Asset | null>(null);
   const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);
@@ -122,6 +133,41 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
             if (!byIdRes.error && byIdRes.data) {
               found = byIdRes.data as Asset;
             }
+          }
+        }
+
+        // Safe fallback RPC (migration 009) so role "user" can still open QR card & report issue
+        if (!found) {
+          try {
+            const rpcRes = await client.rpc('lookup_asset_qr_card', { p_code: cleanCode });
+            if (!rpcRes.error && Array.isArray(rpcRes.data) && rpcRes.data.length > 0) {
+              const row = rpcRes.data[0] as Partial<Asset>;
+              found = {
+                id: String(row.id || ''),
+                asset_code: String(row.asset_code || cleanCode),
+                name: String(row.name || 'Perangkat IT'),
+                serial_number: String(row.serial_number || ''),
+                category: String(row.category || 'Lainnya'),
+                division_location: String(row.division_location || ''),
+                condition: (row.condition as AssetCondition) || 'Baik',
+                lifecycle_status: (row.lifecycle_status as Asset['lifecycle_status']) ?? null,
+                purchase_date: row.purchase_date ?? null,
+                warranty_until: row.warranty_until ?? null,
+                maintenance_interval_days: row.maintenance_interval_days ?? null,
+                last_maintenance_at: row.last_maintenance_at ?? null,
+                next_maintenance_date: row.next_maintenance_date ?? null,
+                maintenance_notes: String(row.maintenance_notes || ''),
+                is_archived: Boolean(row.is_archived),
+                notes: String(row.notes || ''),
+                photo_path: String(row.photo_path || ''),
+                photo_url: String(row.photo_url || ''),
+                created_by: null,
+                created_at: String(row.updated_at || new Date().toISOString()),
+                updated_at: String(row.updated_at || new Date().toISOString()),
+              };
+            }
+          } catch {
+            // migration 009 RPC may not be applied yet
           }
         }
 
@@ -186,9 +232,10 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
     return tickets.filter(
       (t) =>
         t.asset_id === asset.id ||
+        (t.asset_code && t.asset_code.toLowerCase() === codeLower) ||
         (t.location_asset &&
           (t.location_asset.toLowerCase().includes(codeLower) ||
-            t.location_asset.toLowerCase().includes(nameLower)))
+            (nameLower.length >= 3 && t.location_asset.toLowerCase().includes(nameLower))))
     );
   }, [asset, tickets]);
 
@@ -252,7 +299,9 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
     }
   };
 
-  const canCreateTicket = can('quick_log', 'create');
+  const canCreateTicket =
+    !isSupervisor && (can('quick_log', 'create') || can('tickets', 'create'));
+  const canViewAssetTicketHistory = isTicketStaff || isSupervisor;
   const canEditAsset = can('assets', 'edit') || can('scan_asset', 'edit');
   const canOpenAssets = can('assets', 'view');
   const canOpenScan = can('scan_asset', 'view');
@@ -323,6 +372,20 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
   const photoSrc = resolveAssetDisplayPhoto(asset);
   const hasUploadedPhoto = hasRealAssetPhoto(asset);
   const qrUrlValue = getAssetQRValue(asset) || buildAssetDetailUrl(asset);
+  const lifecycleStatus = resolveAssetLifecycleStatus(asset);
+  const maintDue = getMaintenanceDueStatus(asset);
+
+  const handleSaveScanNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scanNote.trim() || savingNote) return;
+    setSavingNote(true);
+    try {
+      const ok = await addAssetScanNote({ asset, note: scanNote });
+      if (ok) setScanNote('');
+    } finally {
+      setSavingNote(false);
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -456,16 +519,49 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
               <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100 dark:border-slate-800">
                 <div>
                   <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                    Status / Kondisi Perangkat
+                    Status Siklus Hidup &amp; Kondisi
                   </div>
-                  <div className={`text-base font-bold ${getConditionTextClass(asset.condition)}`}>
-                    {asset.condition}
+                  <div className="mt-1 flex flex-wrap items-center gap-2">
+                    <span
+                      className={`px-2.5 py-0.5 rounded-md border text-xs font-bold ${getLifecycleBadgeClass(lifecycleStatus)}`}
+                    >
+                      {lifecycleStatus}
+                    </span>
+                    <span className="text-xs text-slate-500 dark:text-slate-400">
+                      ({asset.condition})
+                    </span>
                   </div>
                 </div>
                 <span className="px-2.5 py-1 rounded-lg bg-slate-100 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200">
                   {asset.category}
                 </span>
               </div>
+
+              {(maintDue || asset.maintenance_notes || asset.last_maintenance_at) && (
+                <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 px-3.5 py-2.5 text-xs space-y-1">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-slate-800 dark:text-slate-200">
+                      Maintenance Berkala
+                    </span>
+                    {maintDue && (
+                      <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${maintDue.className}`}>
+                        {maintDue.label}
+                      </span>
+                    )}
+                  </div>
+                  {asset.last_maintenance_at && (
+                    <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400">
+                      Terakhir: {asset.last_maintenance_at}
+                      {asset.maintenance_interval_days ? ` · Tiap ${asset.maintenance_interval_days} hari` : ''}
+                    </div>
+                  )}
+                  {asset.maintenance_notes && (
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                      {asset.maintenance_notes}
+                    </p>
+                  )}
+                </div>
+              )}
 
               <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3 text-xs">
                 <div>
@@ -529,7 +625,7 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
                     className="min-h-[42px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 active:scale-[0.98] text-white text-xs font-semibold transition-all cursor-pointer"
                   >
                     <Wrench className="w-4 h-4 shrink-0" />
-                    <span>Buat Tiket Perbaikan untuk Aset Ini</span>
+                    <span>Laporkan Masalah</span>
                   </button>
                 )}
 
@@ -555,23 +651,45 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
               </div>
 
               {canEditAsset && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                    <span>Ubah Kondisi Cepat:</span>
-                    <select
-                      aria-label="Ubah kondisi aset"
-                      disabled={updatingCondition}
-                      value={asset.condition}
-                      onChange={(e) => void handleConditionChange(e.target.value as AssetCondition)}
-                      className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                <div className="space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                      <span>Ubah Kondisi Cepat:</span>
+                      <select
+                        aria-label="Ubah kondisi aset"
+                        disabled={updatingCondition}
+                        value={asset.condition}
+                        onChange={(e) => void handleConditionChange(e.target.value as AssetCondition)}
+                        className="min-h-[36px] px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-semibold text-slate-900 dark:text-slate-100 disabled:opacity-60"
+                      >
+                        {ASSET_CONDITIONS.map((c) => (
+                          <option key={c} value={c}>
+                            {c}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <form onSubmit={handleSaveScanNote} className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      value={scanNote}
+                      onChange={(e) => setScanNote(e.target.value)}
+                      placeholder={
+                        isOnline
+                          ? 'Catat hasil cek/scan lapangan...'
+                          : 'Offline: catatan scan masuk antrean lokal...'
+                      }
+                      className="flex-1 min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!scanNote.trim() || savingNote}
+                      className="min-h-[38px] px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold whitespace-nowrap cursor-pointer"
                     >
-                      {ASSET_CONDITIONS.map((c) => (
-                        <option key={c} value={c}>
-                          {c}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                      Simpan Catatan
+                    </button>
+                  </form>
                 </div>
               )}
             </div>
@@ -579,8 +697,8 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
         </div>
       </section>
 
-      {/* Linked Ticket Evidence Gallery */}
-      {linkedAttachments.length > 0 && (
+      {/* Linked Ticket Evidence Gallery (Admin IT, Teknisi, Supervisor only) */}
+      {canViewAssetTicketHistory && linkedAttachments.length > 0 && (
         <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
             <ImageIcon className="w-4 h-4 text-blue-600 dark:text-blue-400" />
@@ -621,76 +739,86 @@ export const AssetScannedDetailView: React.FC<AssetScannedDetailViewProps> = ({
         </section>
       )}
 
-      {/* Linked Tickets & Asset Change History */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Riwayat Tiket / Log Terkait ({linkedTickets.length})
-          </h3>
-          {linkedTickets.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Belum ada tiket perbaikan atau log operasional yang terhubung ke aset ini.
-            </p>
-          ) : (
-            <ul className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-              {linkedTickets.map((t) => (
-                <li key={t.id}>
-                  <button
-                    type="button"
-                    onClick={() => onSelectTicket(t.id)}
-                    className="itops-interactive-row w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center justify-between gap-2 text-xs">
-                      <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
-                        {t.ticket_code}
-                      </span>
-                      <span className="font-semibold text-slate-600 dark:text-slate-300">
-                        {t.status} · {t.priority}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
-                      {t.title}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
-                      PIC: {t.pic_name || '-'} · {formatDateTimeID(t.created_at)}
-                    </div>
-                  </button>
-                </li>
-              ))}
-            </ul>
+      {/* Linked Tickets (Admin IT, Teknisi, Supervisor only) & Asset Change History */}
+      {(canViewAssetTicketHistory || canOpenAssets) && (
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            canViewAssetTicketHistory && canOpenAssets ? 'lg:grid-cols-2' : ''
+          }`}
+        >
+          {canViewAssetTicketHistory && (
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Riwayat Tiket Aset ({linkedTickets.length})
+              </h3>
+              {linkedTickets.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Belum ada tiket perbaikan atau laporan masalah yang terhubung ke aset ini.
+                </p>
+              ) : (
+                <ul className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                  {linkedTickets.map((t) => (
+                    <li key={t.id}>
+                      <button
+                        type="button"
+                        onClick={() => onSelectTicket(t.id)}
+                        className="itops-interactive-row w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors cursor-pointer"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs">
+                          <span className="font-mono font-bold text-blue-700 dark:text-blue-400">
+                            {t.ticket_code}
+                          </span>
+                          <span className="font-semibold text-slate-600 dark:text-slate-300">
+                            {t.status} · {t.priority}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 truncate">
+                          {t.title}
+                        </div>
+                        <div className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono tabular-nums">
+                          PIC: {t.pic_name || '-'} · {formatDateTimeID(t.created_at)}
+                        </div>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
           )}
-        </section>
 
-        <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
-          <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-            Riwayat Perubahan Aset ({historyList.length})
-          </h3>
-          {historyList.length === 0 ? (
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Belum ada catatan perubahan status atau informasi aset.
-            </p>
-          ) : (
-            <ol className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
-              {historyList.map((h) => (
-                <li key={h.id} className="py-2.5">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="font-semibold text-slate-900 dark:text-slate-100">
-                      {h.action}
-                    </span>
-                    <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
-                      {formatDateTimeID(h.created_at)}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 text-slate-600 dark:text-slate-400">
-                    Oleh {h.actor_name}
-                    {h.old_value && h.new_value ? ` · ${h.old_value} → ${h.new_value}` : ''}
-                  </div>
-                </li>
-              ))}
-            </ol>
+          {canOpenAssets && (
+            <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-3 shadow-sm">
+              <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                Riwayat Perubahan Aset ({historyList.length})
+              </h3>
+              {historyList.length === 0 ? (
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Belum ada catatan perubahan status atau informasi aset.
+                </p>
+              ) : (
+                <ol className="divide-y divide-slate-100 dark:divide-slate-800 text-xs">
+                  {historyList.map((h) => (
+                    <li key={h.id} className="py-2.5">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span className="font-semibold text-slate-900 dark:text-slate-100">
+                          {h.action}
+                        </span>
+                        <span className="font-mono tabular-nums text-[11px] text-slate-500 dark:text-slate-400 shrink-0">
+                          {formatDateTimeID(h.created_at)}
+                        </span>
+                      </div>
+                      <div className="mt-0.5 text-slate-600 dark:text-slate-400">
+                        Oleh {h.actor_name}
+                        {h.old_value && h.new_value ? ` · ${h.old_value} → ${h.new_value}` : ''}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
           )}
-        </section>
-      </div>
+        </div>
+      )}
 
       <AssetQRLabelModal
         asset={qrModalAsset}

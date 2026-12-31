@@ -1,16 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
+  Archive,
   ArrowRight,
   ChevronRight,
+  Clock,
+  Download,
   Image as ImageIcon,
+  MessageCircle,
   Plus,
   RotateCcw,
   Search,
   SlidersHorizontal,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { formatDateTimeID } from '../lib/exportUtils';
+import { buildWhatsAppShareUrl, exportTicketsToCSV, formatDateTimeID } from '../lib/exportUtils';
+import { isTicketOpenStatus, isTicketOwnedByUser } from '../lib/rbac';
+import { getTicketSlaInfo } from '../lib/ticketSla';
 import {
+  TICKET_PRIORITIES,
   TICKET_SOURCES,
   TICKET_STATUSES,
   type Ticket,
@@ -18,6 +25,7 @@ import {
   type TicketStatus,
 } from '../types';
 import { BottomSheet, TicketsSkeleton } from './MotionPrimitives';
+import { ResolutionNoteModal } from './ResolutionNoteModal';
 
 type DateRangeFilter = 'today' | '7d' | 'month' | 'all';
 
@@ -69,8 +77,19 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   onSelectTicket,
   onOpenQuickLog,
 }) => {
-  const { tickets, profiles, ticketCategoryOptions, loadingData, can, advanceTicketStatus } =
-    useApp();
+  const {
+    tickets,
+    profiles,
+    ticketCategoryOptions,
+    loadingData,
+    can,
+    advanceTicketStatus,
+    isRegularUser,
+    isSupervisor,
+    isAdmin,
+    canChangeTicketStatus,
+    currentUser,
+  } = useApp();
 
   const mergedCategories = useMemo(() => {
     const set = new Set<string>(ticketCategoryOptions);
@@ -83,13 +102,32 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
   const [query, setQuery] = useState('');
   const [dateRange, setDateRange] = useState<DateRangeFilter>('all');
   const [statusFilter, setStatusFilter] = useState('ALL');
+  const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [picFilter, setPicFilter] = useState('ALL');
+  const [showArchived, setShowArchived] = useState(false);
   const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [resolvingTicket, setResolvingTicket] = useState<Ticket | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const canEdit = can('tickets', 'edit');
-  const canCreate = can('quick_log', 'create');
+  useEffect(() => {
+    const id = window.setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const canAdvanceStatus = canChangeTicketStatus;
+  const canCreate = !isSupervisor && (can('quick_log', 'create') || can('tickets', 'create'));
+  const canExportCSV = can('tickets', 'export') || can('dashboard', 'export');
+
+  const handleQuickAdvance = (ticket: Ticket) => {
+    if (!canAdvanceStatus) return;
+    if (ticket.status === 'In Progress') {
+      setResolvingTicket(ticket);
+      return;
+    }
+    void advanceTicketStatus(ticket);
+  };
 
   const filtered = useMemo(() => {
     const now = new Date();
@@ -97,6 +135,11 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     const q = query.trim().toLowerCase();
 
     return tickets.filter((t) => {
+      if (t.is_archived && !(isAdmin && showArchived)) return false;
+      if (!t.is_archived && isAdmin && showArchived) return false;
+      if (isRegularUser && !isTicketOwnedByUser(t, currentUser?.id)) {
+        return false;
+      }
       const created = new Date(t.created_at).getTime();
       if (dateRange === 'today' && created < startOfToday) return false;
       if (dateRange === '7d' && created < now.getTime() - 7 * 86400 * 1000) return false;
@@ -106,9 +149,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       }
 
       if (statusFilter !== 'ALL' && t.status !== statusFilter) return false;
+      if (priorityFilter !== 'ALL' && t.priority !== priorityFilter) return false;
       if (categoryFilter !== 'ALL' && t.category !== categoryFilter) return false;
       if (sourceFilter !== 'ALL' && t.source !== sourceFilter) return false;
-      if (picFilter !== 'ALL' && (t.pic_id || '') !== picFilter) return false;
+      if (!isRegularUser && picFilter !== 'ALL' && (t.pic_id || '') !== picFilter) return false;
 
       if (q) {
         const haystack = [
@@ -117,8 +161,10 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           t.reporter_name,
           t.reporter_division,
           t.location_asset,
+          t.asset_code || '',
           t.notes,
           t.solution,
+          t.resolution_note || '',
           t.pic_name,
         ]
           .join(' ')
@@ -127,12 +173,18 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       }
       return true;
     });
-  }, [categoryFilter, dateRange, picFilter, query, sourceFilter, statusFilter, tickets]);
+  }, [categoryFilter, currentUser?.id, dateRange, isAdmin, isRegularUser, picFilter, priorityFilter, query, showArchived, sourceFilter, statusFilter, tickets]);
+
+  const archivedCount = useMemo(
+    () => tickets.filter((t) => Boolean(t.is_archived)).length,
+    [tickets]
+  );
 
   const hasActiveFilter =
     query !== '' ||
     dateRange !== 'all' ||
     statusFilter !== 'ALL' ||
+    priorityFilter !== 'ALL' ||
     categoryFilter !== 'ALL' ||
     sourceFilter !== 'ALL' ||
     picFilter !== 'ALL';
@@ -141,6 +193,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
     setQuery('');
     setDateRange('all');
     setStatusFilter('ALL');
+    setPriorityFilter('ALL');
     setCategoryFilter('ALL');
     setSourceFilter('ALL');
     setPicFilter('ALL');
@@ -148,6 +201,29 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {isRegularUser && (
+        <div className="rounded-xl border border-emerald-200 dark:border-emerald-900/70 bg-emerald-50/70 dark:bg-emerald-950/30 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div>
+            <h2 className="text-xs sm:text-sm font-bold text-emerald-950 dark:text-emerald-200">
+              Tiket &amp; Permintaan Saya
+            </h2>
+            <p className="text-[11px] sm:text-xs text-emerald-800 dark:text-emerald-300">
+              Anda hanya melihat tiket yang Anda buat. Tiket berstatus Open dapat diedit atau dibatalkan sebelum diproses Tim IT.
+            </p>
+          </div>
+          {canCreate && (
+            <button
+              type="button"
+              onClick={onOpenQuickLog}
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Buat Tiket</span>
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Search + Date Segmented Filter */}
       <div className="flex flex-col lg:flex-row lg:items-center gap-3">
         <div className="relative flex-1">
@@ -156,7 +232,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Cari kode, nama pelapor, perangkat/aset, atau catatan..."
+            placeholder="Cari judul, kode tiket, pelapor, atau kode aset..."
             className="w-full min-h-[42px] pl-10 pr-4 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-slate-100 placeholder:text-slate-400"
           />
         </div>
@@ -211,7 +287,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
       </div>
 
       {/* Desktop Facet Dropdowns */}
-      <div className="hidden lg:grid grid-cols-4 gap-2.5">
+      <div className={`hidden lg:grid gap-2.5 ${isRegularUser ? 'grid-cols-4' : 'grid-cols-5'}`}>
         <select
           aria-label="Filter status"
           value={statusFilter}
@@ -222,6 +298,20 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           {TICKET_STATUSES.map((s) => (
             <option key={s} value={s}>
               {s}
+            </option>
+          ))}
+        </select>
+
+        <select
+          aria-label="Filter prioritas"
+          value={priorityFilter}
+          onChange={(e) => setPriorityFilter(e.target.value)}
+          className="min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-800 dark:text-slate-200"
+        >
+          <option value="ALL">Semua Prioritas</option>
+          {TICKET_PRIORITIES.map((p) => (
+            <option key={p} value={p}>
+              {p}
             </option>
           ))}
         </select>
@@ -254,36 +344,68 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           ))}
         </select>
 
-        <select
-          aria-label="Filter PIC"
-          value={picFilter}
-          onChange={(e) => setPicFilter(e.target.value)}
-          className="min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-800 dark:text-slate-200"
-        >
-          <option value="ALL">Semua PIC</option>
-          {profiles.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.full_name}
-            </option>
-          ))}
-        </select>
+        {!isRegularUser && (
+          <select
+            aria-label="Filter PIC"
+            value={picFilter}
+            onChange={(e) => setPicFilter(e.target.value)}
+            className="min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs sm:text-sm text-slate-800 dark:text-slate-200"
+          >
+            <option value="ALL">Semua PIC</option>
+            {profiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.full_name}
+              </option>
+            ))}
+          </select>
+        )}
       </div>
 
-      {/* Count + Reset */}
-      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-        <span className="tabular-nums">
-          Menampilkan <strong className="text-slate-900 dark:text-slate-100">{filtered.length}</strong> dari {tickets.length} tiket
-        </span>
-        {hasActiveFilter && (
-          <button
-            type="button"
-            onClick={resetFilters}
-            className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400 font-medium hover:underline cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset Filter</span>
-          </button>
-        )}
+      {/* Count + Reset + Filtered CSV Export + Admin Archive Toggle */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <span className="tabular-nums">
+            Menampilkan <strong className="text-slate-900 dark:text-slate-100">{filtered.length}</strong>{' '}
+            {showArchived ? 'tiket arsip' : 'tiket'}
+          </span>
+          {hasActiveFilter && (
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 text-blue-700 dark:text-blue-400 font-medium hover:underline cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Filter</span>
+            </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
+                showArchived
+                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+              }`}
+            >
+              <Archive className="w-3.5 h-3.5" />
+              <span>{showArchived ? 'Kembali ke Aktif' : `Tampilkan Arsip (${archivedCount})`}</span>
+            </button>
+          )}
+          {canExportCSV && (
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => exportTicketsToCSV(filtered)}
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 text-xs font-semibold text-slate-800 dark:text-slate-100 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Ekspor CSV ({filtered.length})</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Skeleton / Empty State */}
@@ -325,12 +447,15 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                     <th className="py-3 px-4 whitespace-nowrap">Status</th>
                     <th className="py-3 px-4 whitespace-nowrap">PIC</th>
                     <th className="py-3 px-4 whitespace-nowrap">Waktu</th>
-                    <th className="py-3 px-4 text-right whitespace-nowrap">Aksi Cepat</th>
+                    <th className="py-3 px-4 text-right whitespace-nowrap">
+                      {canAdvanceStatus ? 'Aksi Cepat' : 'Tindakan'}
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80 text-sm">
                   {filtered.map((t: Ticket) => {
                     const attCount = t.attachments?.length || 0;
+                    const sla = t.is_archived ? null : getTicketSlaInfo(t, nowMs);
                     return (
                       <tr
                         key={t.id}
@@ -355,6 +480,25 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                             {t.reporter_division ? ` · ${t.reporter_division}` : ''}
                             {t.location_asset ? ` · ${t.location_asset}` : ''}
                           </div>
+                          {(sla?.isOverdue || sla?.isWarning || t.is_archived) && (
+                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                              {t.is_archived && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                                  <Archive className="w-2.5 h-2.5" />
+                                  Diarsipkan
+                                </span>
+                              )}
+                              {sla && (sla.isOverdue || sla.isWarning) && (
+                                <span
+                                  title={`Target SLA prioritas ${t.priority}: ${sla.thresholdHours} jam`}
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${sla.badgeClass}`}
+                                >
+                                  <Clock className="w-2.5 h-2.5" />
+                                  {sla.badgeLabel}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap align-top">
                           <div className="font-medium">{t.category}</div>
@@ -364,7 +508,15 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           {t.priority}
                         </td>
                         <td className={`py-3 px-4 text-xs font-semibold whitespace-nowrap align-top ${statusStyle(t.status)}`}>
-                          {t.status}
+                          <div>{t.status}</div>
+                          {sla && !sla.isOverdue && !sla.isWarning && (
+                            <div
+                              title={`Target SLA prioritas ${t.priority}: ${sla.thresholdHours} jam`}
+                              className="mt-0.5 text-[10px] font-mono font-normal text-slate-400"
+                            >
+                              {sla.agingLabel}
+                            </div>
+                          )}
                         </td>
                         <td className="py-3 px-4 text-xs text-slate-700 dark:text-slate-300 whitespace-nowrap align-top">
                           {t.pic_name || '-'}
@@ -376,25 +528,46 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                           className="py-3 px-4 text-right whitespace-nowrap align-top"
                           onClick={(e) => e.stopPropagation()}
                         >
-                          {canEdit ? (
-                            <button
-                              type="button"
-                              onClick={() => void advanceTicketStatus(t)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-500 hover:text-blue-700 dark:hover:text-blue-400 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                          <div className="inline-flex items-center justify-end gap-1.5">
+                            <a
+                              href={buildWhatsAppShareUrl(t)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              title="Bagikan / Update ke WhatsApp"
+                              aria-label={`Bagikan ${t.ticket_code} ke WhatsApp`}
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-md border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors"
                             >
-                              <span>{nextStatusLabel(t.status)}</span>
-                              <ArrowRight className="w-3 h-3" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={() => onSelectTicket(t.id)}
-                              className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
-                            >
-                              <span>Detail</span>
-                              <ChevronRight className="w-3.5 h-3.5" />
-                            </button>
-                          )}
+                              <MessageCircle className="w-3.5 h-3.5" />
+                            </a>
+                            {canAdvanceStatus ? (
+                              <button
+                                type="button"
+                                onClick={() => handleQuickAdvance(t)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:border-blue-500 hover:text-blue-700 dark:hover:text-blue-400 text-xs font-medium text-slate-700 dark:text-slate-200 transition-colors cursor-pointer whitespace-nowrap"
+                              >
+                                <span>{nextStatusLabel(t.status)}</span>
+                                <ArrowRight className="w-3 h-3" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => onSelectTicket(t.id)}
+                                className="inline-flex items-center gap-1 text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-slate-100 cursor-pointer"
+                              >
+                                <span>
+                                  {isRegularUser &&
+                                  isTicketOwnedByUser(t, currentUser?.id) &&
+                                  isTicketOpenStatus(t) &&
+                                  (can('tickets', 'edit') || can('tickets', 'delete'))
+                                    ? 'Edit / Batal'
+                                    : isSupervisor
+                                    ? 'Lihat'
+                                    : 'Detail'}
+                                </span>
+                                <ChevronRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -408,6 +581,7 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           <div className="lg:hidden space-y-2.5">
             {filtered.map((t: Ticket) => {
               const attCount = t.attachments?.length || 0;
+              const sla = t.is_archived ? null : getTicketSlaInfo(t, nowMs);
               return (
                 <div
                   key={t.id}
@@ -438,6 +612,25 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       {t.reporter_division ? ` (${t.reporter_division})` : ''} · {t.source}
                       {t.location_asset ? ` · ${t.location_asset}` : ''}
                     </p>
+                    {(sla || t.is_archived) && (
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {t.is_archived && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                            <Archive className="w-2.5 h-2.5" />
+                            Diarsipkan
+                          </span>
+                        )}
+                        {sla && (
+                          <span
+                            title={`Target SLA prioritas ${t.priority}: ${sla.thresholdHours} jam`}
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${sla.badgeClass}`}
+                          >
+                            <Clock className="w-2.5 h-2.5" />
+                            {sla.badgeLabel}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3">
@@ -454,19 +647,28 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
                       )}
                     </div>
 
-                    {canEdit && (
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          void advanceTicketStatus(t);
-                        }}
-                        className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                    <div className="flex items-center gap-1.5 shrink-0" onClick={(e) => e.stopPropagation()}>
+                      <a
+                        href={buildWhatsAppShareUrl(t)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="Bagikan / Update ke WhatsApp"
+                        aria-label={`Bagikan ${t.ticket_code} ke WhatsApp`}
+                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400"
                       >
-                        <span>{nextStatusLabel(t.status)}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+                        <MessageCircle className="w-4 h-4" />
+                      </a>
+                      {canAdvanceStatus && (
+                        <button
+                          type="button"
+                          onClick={() => handleQuickAdvance(t)}
+                          className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-800 dark:text-slate-100 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          <span>{nextStatusLabel(t.status)}</span>
+                          <ArrowRight className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </div>
               );
@@ -500,6 +702,21 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           </div>
           <div>
             <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+              Prioritas
+            </label>
+            <select
+              value={priorityFilter}
+              onChange={(e) => setPriorityFilter(e.target.value)}
+              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+            >
+              <option value="ALL">Semua Prioritas</option>
+              {TICKET_PRIORITIES.map((p) => (
+                <option key={p} value={p}>{p}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
               Kategori
             </label>
             <select
@@ -528,21 +745,23 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
               ))}
             </select>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-              PIC Teknisi
-            </label>
-            <select
-              value={picFilter}
-              onChange={(e) => setPicFilter(e.target.value)}
-              className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
-            >
-              <option value="ALL">Semua PIC</option>
-              {profiles.map((p) => (
-                <option key={p.id} value={p.id}>{p.full_name}</option>
-              ))}
-            </select>
-          </div>
+          {!isRegularUser && (
+            <div>
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                PIC Teknisi
+              </label>
+              <select
+                value={picFilter}
+                onChange={(e) => setPicFilter(e.target.value)}
+                className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+              >
+                <option value="ALL">Semua PIC</option>
+                {profiles.map((p) => (
+                  <option key={p.id} value={p.id}>{p.full_name}</option>
+                ))}
+              </select>
+            </div>
+          )}
           <div className="flex items-center gap-2 pt-2">
             <button
               type="button"
@@ -564,6 +783,12 @@ export const TicketsView: React.FC<TicketsViewProps> = ({
           </div>
         </div>
       </BottomSheet>
+
+      <ResolutionNoteModal
+        ticket={resolvingTicket}
+        onClose={() => setResolvingTicket(null)}
+        onConfirm={(target, note) => advanceTicketStatus(target, note)}
+      />
     </div>
   );
 };

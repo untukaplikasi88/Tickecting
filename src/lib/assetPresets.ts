@@ -1,4 +1,10 @@
-import type { Asset, AssetCategory, AssetCondition, TicketCategory } from '../types';
+import type {
+  Asset,
+  AssetCategory,
+  AssetCondition,
+  AssetLifecycleStatus,
+  TicketCategory,
+} from '../types';
 
 export const PRESET_PREFIX = 'preset:';
 
@@ -133,6 +139,105 @@ export function getConditionTextClass(condition: AssetCondition): string {
     default:
       return 'text-slate-500 dark:text-slate-400';
   }
+}
+
+export function conditionToLifecycleStatus(condition: AssetCondition): AssetLifecycleStatus {
+  switch (condition) {
+    case 'Baik':
+      return 'Aktif';
+    case 'Perlu Perbaikan':
+      return 'Dalam Perbaikan';
+    case 'Cadangan/Spare':
+      return 'Cadangan/Spare';
+    case 'Rusak Berat':
+    case 'Retired':
+      return 'Rusak/Dihapuskan';
+    default:
+      return 'Aktif';
+  }
+}
+
+export function lifecycleStatusToCondition(status: AssetLifecycleStatus): AssetCondition {
+  switch (status) {
+    case 'Aktif':
+      return 'Baik';
+    case 'Dalam Perbaikan':
+      return 'Perlu Perbaikan';
+    case 'Cadangan/Spare':
+      return 'Cadangan/Spare';
+    case 'Rusak/Dihapuskan':
+      return 'Rusak Berat';
+  }
+}
+
+export function resolveAssetLifecycleStatus(
+  asset: Pick<Asset, 'condition' | 'lifecycle_status'>
+): AssetLifecycleStatus {
+  if (
+    asset.lifecycle_status === 'Aktif' ||
+    asset.lifecycle_status === 'Dalam Perbaikan' ||
+    asset.lifecycle_status === 'Cadangan/Spare' ||
+    asset.lifecycle_status === 'Rusak/Dihapuskan'
+  ) {
+    return asset.lifecycle_status;
+  }
+  return conditionToLifecycleStatus(asset.condition);
+}
+
+export function getLifecycleBadgeClass(status: AssetLifecycleStatus): string {
+  switch (status) {
+    case 'Aktif':
+      return 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800';
+    case 'Dalam Perbaikan':
+      return 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800';
+    case 'Cadangan/Spare':
+      return 'bg-blue-50 text-blue-700 border-blue-200 dark:bg-blue-950/40 dark:text-blue-300 dark:border-blue-800';
+    case 'Rusak/Dihapuskan':
+      return 'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/40 dark:text-red-300 dark:border-red-800';
+  }
+}
+
+export interface MaintenanceDueInfo {
+  label: string;
+  isOverdue: boolean;
+  isDueSoon: boolean;
+  className: string;
+}
+
+export function getMaintenanceDueStatus(
+  asset: Pick<Asset, 'next_maintenance_date'>
+): MaintenanceDueInfo | null {
+  if (!asset.next_maintenance_date) return null;
+  const target = new Date(`${asset.next_maintenance_date}T00:00:00`).getTime();
+  if (Number.isNaN(target)) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const diffDays = Math.ceil((target - today.getTime()) / 86400000);
+  if (diffDays < 0) {
+    return {
+      label: `Maintenance terlambat ${Math.abs(diffDays)} hari`,
+      isOverdue: true,
+      isDueSoon: false,
+      className:
+        'bg-red-50 text-red-700 border-red-200 dark:bg-red-950/50 dark:text-red-300 dark:border-red-800',
+    };
+  }
+  if (diffDays <= 7) {
+    return {
+      label: diffDays === 0 ? 'Maintenance hari ini' : `Maintenance ${diffDays} hari lagi`,
+      isOverdue: false,
+      isDueSoon: true,
+      className:
+        'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800',
+    };
+  }
+  return {
+    label: `Jadwal: ${asset.next_maintenance_date}`,
+    isOverdue: false,
+    isDueSoon: false,
+    className:
+      'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  };
 }
 
 export function generateAssetCodePrefix(category: AssetCategory): string {

@@ -32,10 +32,13 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
   const {
     appName,
     effectiveRole,
+    isRegularUser,
+    roleReady,
     isOnline,
     isRefreshing,
     realtimeStatus,
     offlineQueueCount,
+    syncOfflineQueue,
     activeTab,
     setActiveTab,
     can,
@@ -53,6 +56,8 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
   const currentTitle =
     activeTab === 'settings' && !isAdmin
       ? 'Pengaturan & Profil'
+      : activeTab === 'tickets' && isRegularUser
+      ? 'Tiket Saya'
       : PAGE_TITLES[activeTab] || appName;
 
   return (
@@ -125,7 +130,7 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
               {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            {can('quick_log', 'create') && (
+            {roleReady && can('quick_log', 'create') && (
               <button
                 type="button"
                 onClick={() => onOpenQuickLog('Sedang')}
@@ -146,7 +151,24 @@ export const AppShell: React.FC<AppShellProps> = ({ onOpenQuickLog, children }) 
           {!isOnline && (
             <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>Sedang offline — perubahan disimpan sementara di penyimpanan lokal IndexedDB.</span>
+              <span>
+                Sedang offline — perubahan{offlineQueueCount > 0 ? ` (${offlineQueueCount} antrean lokal)` : ''} disimpan sementara &amp; otomatis tersinkron saat kembali online.
+              </span>
+            </div>
+          )}
+          {isOnline && offlineQueueCount > 0 && (
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-300 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/40 px-3.5 py-2.5 text-xs text-blue-900 dark:text-blue-200">
+              <span>
+                Terdapat <strong>{offlineQueueCount}</strong> aksi offline menunggu sinkronisasi ke server.
+              </span>
+              <button
+                type="button"
+                onClick={() => void syncOfflineQueue()}
+                className="min-h-[30px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-semibold cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" />
+                <span>Sinkronkan</span>
+              </button>
             </div>
           )}
           <div key={activeTab} className="itops-page-enter">

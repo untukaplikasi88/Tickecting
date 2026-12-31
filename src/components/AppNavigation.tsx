@@ -23,14 +23,16 @@ const OPEN_SHEET_EVENT = 'itops:open-action-sheet';
 export const MobileBottomNav: React.FC<{
   onOpenQuickLog?: (priority?: TicketPriority) => void;
 }> = ({ onOpenQuickLog }) => {
-  const { activeTab, setActiveTab, tickets, can, currentUser } = useApp();
-  const openCount = tickets.filter((t) => t.status === 'Open').length;
+  const { activeTab, setActiveTab, tickets, can, roleReady, isRegularUser, isTicketStaff } = useApp();
+  const openCount =
+    roleReady && isTicketStaff ? tickets.filter((t) => t.status === 'Open').length : 0;
 
-  const canTickets = can('tickets', 'view');
-  const canHistory = can('tickets', 'view') || can('dashboard', 'view');
-  const canAssets = can('assets', 'view');
-  const canScan = can('scan_asset', 'view');
-  const canQuickLog = can('quick_log', 'create');
+  const canTickets = roleReady && can('tickets', 'view');
+  const canHistory = roleReady && !isRegularUser && (can('tickets', 'view') || can('dashboard', 'view'));
+  const canAssets = roleReady && can('assets', 'view');
+  const canScan = roleReady && can('scan_asset', 'view');
+  const canQuickLog = roleReady && can('quick_log', 'create');
+  const canSettings = roleReady && can('settings', 'view');
 
   const ticketTarget: NavTab | null = canTickets ? 'tickets' : canHistory ? 'history' : null;
   const assetTarget: NavTab | null = canAssets ? 'assets' : canScan ? 'scan_asset' : null;
@@ -142,7 +144,7 @@ export const MobileBottomNav: React.FC<{
           'settings',
           'Setting',
           Settings,
-          can('settings', 'view') || Boolean(currentUser) ? 'settings' : null,
+          canSettings ? 'settings' : null,
           activeTab === 'settings'
         )}
       </div>
@@ -157,12 +159,12 @@ export const MobileBottomNav: React.FC<{
 export const FloatingActionButton: React.FC<{
   onOpenQuickLog: (priority?: TicketPriority) => void;
 }> = ({ onOpenQuickLog }) => {
-  const { can, setActiveTab, activeTab, reducedMotion } = useApp();
+  const { can, roleReady, setActiveTab, activeTab, reducedMotion } = useApp();
   const [sheetOpen, setSheetOpen] = useState(false);
   const fabRef = React.useRef<HTMLButtonElement>(null);
 
-  const canQuickLog = can('quick_log', 'create');
-  const canScan = can('scan_asset', 'view');
+  const canQuickLog = roleReady && can('quick_log', 'create');
+  const canScan = roleReady && can('scan_asset', 'view');
 
   useEffect(() => {
     const onOpenSheet = () => {

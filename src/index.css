@@ -391,6 +391,188 @@ html:not([data-reduced-motion="true"]) .itops-tilt-card {
   display: none;
 }
 
+/* ================= Splash Screen / Launcher Animations ================= */
+.itops-splash-grid {
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.18) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.18) 1px, transparent 1px);
+  background-size: 40px 40px;
+  mask-image: radial-gradient(circle at center, black 25%, transparent 78%);
+  -webkit-mask-image: radial-gradient(circle at center, black 25%, transparent 78%);
+}
+
+@keyframes itops-splash-orb-a {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.85; }
+  50% { transform: translate3d(26px, 18px, 0) scale(1.08); opacity: 1; }
+}
+@keyframes itops-splash-orb-b {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(1); opacity: 0.8; }
+  50% { transform: translate3d(-24px, -18px, 0) scale(1.07); opacity: 1; }
+}
+@keyframes itops-splash-orb-c {
+  0%, 100% { transform: translate3d(-50%, -50%, 0) scale(0.96); opacity: 0.55; }
+  50% { transform: translate3d(-50%, -50%, 0) scale(1.1); opacity: 0.9; }
+}
+.itops-splash-orb-a {
+  animation: itops-splash-orb-a 12s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.itops-splash-orb-b {
+  animation: itops-splash-orb-b 14s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+.itops-splash-orb-c {
+  animation: itops-splash-orb-c 9s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes itops-splash-logo-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.76) translateY(10px);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(1.03) translateY(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+.itops-splash-logo {
+  animation: itops-splash-logo-in 0.62s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+
+@keyframes itops-splash-ring-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.88);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.42);
+  }
+}
+.itops-splash-ring {
+  animation: itops-splash-ring-pulse 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+.itops-splash-ring-delay {
+  animation-delay: 0.9s;
+}
+
+@keyframes itops-splash-halo-breathe {
+  0%, 100% { opacity: 0.6; transform: scale(0.95); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+.itops-splash-halo {
+  animation: itops-splash-halo-breathe 3s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes itops-splash-sheen {
+  0% { transform: translateX(-130%) skewX(-22deg); }
+  55%, 100% { transform: translateX(160%) skewX(-22deg); }
+}
+.itops-splash-shimmer {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.32) 50%,
+    transparent 100%
+  );
+  animation: itops-splash-sheen 2.4s ease-in-out 0.28s infinite;
+  will-change: transform;
+}
+
+@keyframes itops-splash-title-in {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+    letter-spacing: 0.14em;
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+    letter-spacing: -0.02em;
+  }
+}
+.itops-splash-title {
+  animation: itops-splash-title-in 0.58s cubic-bezier(0.16, 1, 0.3, 1) 0.14s both;
+  will-change: transform, opacity;
+}
+
+@keyframes itops-splash-sub-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.itops-splash-subtitle {
+  animation: itops-splash-sub-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) 0.28s both;
+  will-change: transform, opacity;
+}
+
+.itops-splash-bar-wrap {
+  animation: itops-splash-sub-in 0.45s cubic-bezier(0.16, 1, 0.3, 1) 0.36s both;
+}
+
+@keyframes itops-splash-bar-sweep {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+.itops-splash-bar {
+  width: 68%;
+  background-size: 200% 100%;
+  transition: width 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+  animation: itops-splash-bar-sweep 1.45s linear infinite;
+}
+.itops-splash-bar-ready {
+  width: 100%;
+}
+
+@keyframes itops-splash-exit-anim {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+}
+.itops-splash-exit {
+  animation: itops-splash-exit-anim 0.42s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .itops-splash-ring,
+  .itops-splash-shimmer {
+    display: none !important;
+  }
+  .itops-splash-title {
+    letter-spacing: -0.02em !important;
+  }
+}
+html[data-reduced-motion="true"] .itops-splash-ring,
+html[data-reduced-motion="true"] .itops-splash-shimmer {
+  display: none !important;
+}
+html[data-reduced-motion="true"] .itops-splash-title {
+  letter-spacing: -0.02em !important;
+}
+
 /* Hidden on screen; only revealed when printing Brother P-touch labels */
 #itops-label-print-sheet {
   display: none;
@@ -437,6 +619,7 @@ html:not([data-reduced-motion="true"]) .itops-tilt-card {
   .itops-ptr,
   .itops-ambient-orb,
   .itops-cursor-ring,
+  .itops-splash-root,
   [class*="netlify"],
   [id*="netlify"],
   iframe[title*="netlify" i] {

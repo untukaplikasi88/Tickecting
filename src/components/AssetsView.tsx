@@ -1,33 +1,45 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Archive,
   Camera,
   Copy,
   Database,
+  Download,
   Loader2,
   Plus,
+  Printer,
   QrCode,
   RefreshCw,
   Search,
   Upload,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
+  conditionToLifecycleStatus,
   generateAutoAssetCode,
-  getConditionTextClass,
+  getLifecycleBadgeClass,
+  getMaintenanceDueStatus,
   getPresetSvgDataUrl,
+  lifecycleStatusToCondition,
   makePresetToken,
   resolveAssetDisplayPhoto,
+  resolveAssetLifecycleStatus,
 } from '../lib/assetPresets';
+import { exportAssetsToCSV } from '../lib/exportUtils';
 import { compressImageFile, formatBytes } from '../lib/imageCompress';
 import {
   ASSET_CONDITIONS,
+  ASSET_LIFECYCLE_STATUSES,
   type Asset,
   type AssetCategory,
   type AssetCondition,
+  type AssetLifecycleStatus,
 } from '../types';
 import { AssetDetailDrawer } from './AssetDetailDrawer';
 import { AssetQRLabelModal, AssetQRPreview, getAssetQRValue } from './AssetQRLabelModal';
+import { BulkQRA4PrintModal } from './BulkQRA4PrintModal';
 import { LightboxModal, type LightboxItem } from './LightboxModal';
 import { AssetsSkeleton } from './MotionPrimitives';
 
@@ -48,6 +60,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     assetCategoryOptions,
     divisionOptions,
     can,
+    isAdmin,
     connectionMode,
     assetsSchemaReady,
     loadingData,
@@ -58,12 +71,14 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 
   const [query, setQuery] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
-  const [conditionFilter, setConditionFilter] = useState('ALL');
+  const [lifecycleFilter, setLifecycleFilter] = useState('ALL');
   const [divisionFilter, setDivisionFilter] = useState('ALL');
+  const [showArchived, setShowArchived] = useState(false);
 
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [qrAsset, setQrAsset] = useState<Asset | null>(null);
   const [batchQRAssets, setBatchQRAssets] = useState<Asset[] | null>(null);
+  const [bulkA4Assets, setBulkA4Assets] = useState<Asset[] | null>(null);
   const [lightboxItems, setLightboxItems] = useState<LightboxItem[]>([]);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [formOpen, setFormOpen] = useState(false);
@@ -76,8 +91,13 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const [category, setCategory] = useState<AssetCategory>('Printer');
   const [divisionLocation, setDivisionLocation] = useState('');
   const [condition, setCondition] = useState<AssetCondition>('Baik');
+  const [lifecycleStatus, setLifecycleStatus] = useState<AssetLifecycleStatus>('Aktif');
   const [purchaseDate, setPurchaseDate] = useState('');
   const [warrantyUntil, setWarrantyUntil] = useState('');
+  const [maintenanceIntervalDays, setMaintenanceIntervalDays] = useState('');
+  const [lastMaintenanceAt, setLastMaintenanceAt] = useState('');
+  const [nextMaintenanceDate, setNextMaintenanceDate] = useState('');
+  const [maintenanceNotes, setMaintenanceNotes] = useState('');
   const [notes, setNotes] = useState('');
   const [photoMode, setPhotoMode] = useState<'preset' | 'upload'>('preset');
   const [presetCat, setPresetCat] = useState<AssetCategory>('Printer');
@@ -93,6 +113,7 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const fileRef = useRef<HTMLInputElement>(null);
 
   const canCreate = can('assets', 'create');
+  const canExportCSV = can('assets', 'export') || can('asset_reports', 'export');
 
   const suggestCode = (cat: AssetCategory): string =>
     generateAutoAssetCode(cat, assets);
@@ -129,8 +150,13 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     setSerialNumber('');
     setDivisionLocation('');
     setCondition('Baik');
+    setLifecycleStatus('Aktif');
     setPurchaseDate('');
     setWarrantyUntil('');
+    setMaintenanceIntervalDays('');
+    setLastMaintenanceAt('');
+    setNextMaintenanceDate('');
+    setMaintenanceNotes('');
     setNotes('');
     setPhotoMode('preset');
     setPhotoBlob(null);
@@ -148,8 +174,15 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     setCategory(asset.category);
     setDivisionLocation(asset.division_location);
     setCondition(asset.condition);
+    setLifecycleStatus(resolveAssetLifecycleStatus(asset));
     setPurchaseDate(asset.purchase_date || '');
     setWarrantyUntil(asset.warranty_until || '');
+    setMaintenanceIntervalDays(
+      asset.maintenance_interval_days != null ? String(asset.maintenance_interval_days) : ''
+    );
+    setLastMaintenanceAt(asset.last_maintenance_at || '');
+    setNextMaintenanceDate(asset.next_maintenance_date || '');
+    setMaintenanceNotes(asset.maintenance_notes || '');
     setNotes(asset.notes);
     setPhotoBlob(null);
     setPhotoStats('');
@@ -205,6 +238,9 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     savingRef.current = true;
     setSaving(true);
     try {
+      const parsedInterval = maintenanceIntervalDays.trim()
+        ? Math.max(0, parseInt(maintenanceIntervalDays.trim(), 10) || 0)
+        : null;
       const saved = await saveAsset({
         id: editing?.id,
         asset_code: cleanedCode,
@@ -213,8 +249,13 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         category,
         division_location: divisionLocation,
         condition,
+        lifecycle_status: lifecycleStatus,
         purchase_date: purchaseDate || null,
         warranty_until: warrantyUntil || null,
+        maintenance_interval_days: parsedInterval,
+        last_maintenance_at: lastMaintenanceAt || null,
+        next_maintenance_date: nextMaintenanceDate || null,
+        maintenance_notes: maintenanceNotes,
         notes,
         preset_photo_token: photoMode === 'preset' ? makePresetToken(presetCat) : undefined,
         photo_blob: photoMode === 'upload' ? photoBlob : null,
@@ -228,15 +269,18 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
     }
   };
 
+  const activeAssets = useMemo(() => assets.filter((a) => !a.is_archived), [assets]);
+  const archivedCount = useMemo(() => assets.filter((a) => Boolean(a.is_archived)).length, [assets]);
+
   const summary = useMemo(() => {
     return {
-      total: assets.length,
-      baik: assets.filter((a) => a.condition === 'Baik').length,
-      perbaikan: assets.filter((a) => a.condition === 'Perlu Perbaikan').length,
-      rusak: assets.filter((a) => a.condition === 'Rusak Berat').length,
-      spare: assets.filter((a) => a.condition === 'Cadangan/Spare').length,
+      total: activeAssets.length,
+      aktif: activeAssets.filter((a) => resolveAssetLifecycleStatus(a) === 'Aktif').length,
+      perbaikan: activeAssets.filter((a) => resolveAssetLifecycleStatus(a) === 'Dalam Perbaikan').length,
+      spare: activeAssets.filter((a) => resolveAssetLifecycleStatus(a) === 'Cadangan/Spare').length,
+      rusak: activeAssets.filter((a) => resolveAssetLifecycleStatus(a) === 'Rusak/Dihapuskan').length,
     };
-  }, [assets]);
+  }, [activeAssets]);
 
   const ticketCountByAsset = useMemo(() => {
     const counts = new Map<string, number>();
@@ -271,8 +315,12 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return assets.filter((a) => {
+      if (a.is_archived && !(isAdmin && showArchived)) return false;
+      if (!a.is_archived && isAdmin && showArchived) return false;
       if (categoryFilter !== 'ALL' && a.category !== categoryFilter) return false;
-      if (conditionFilter !== 'ALL' && a.condition !== conditionFilter) return false;
+      if (lifecycleFilter !== 'ALL' && resolveAssetLifecycleStatus(a) !== lifecycleFilter) {
+        return false;
+      }
       if (
         divisionFilter !== 'ALL' &&
         !(a.division_location || '').toLowerCase().includes(divisionFilter.toLowerCase())
@@ -280,14 +328,21 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
         return false;
       }
       if (q) {
-        const hay = [a.asset_code, a.name, a.serial_number, a.division_location, a.notes]
+        const hay = [
+          a.asset_code,
+          a.name,
+          a.serial_number,
+          a.division_location,
+          a.notes,
+          a.maintenance_notes || '',
+        ]
           .join(' ')
           .toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [assets, categoryFilter, conditionFilter, divisionFilter, query]);
+  }, [assets, categoryFilter, divisionFilter, isAdmin, lifecycleFilter, query, showArchived]);
 
   return (
     <div className="space-y-5">
@@ -317,27 +372,27 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums">{summary.total}</div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Baik</div>
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Aktif</div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
-            {summary.baik}
+            {summary.aktif}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Perlu Perbaikan</div>
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Dalam Perbaikan</div>
           <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-amber-700 dark:text-amber-400">
             {summary.perbaikan}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Rusak Berat</div>
-          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-red-700 dark:text-red-400">
-            {summary.rusak}
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Cadangan/Spare</div>
+          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400">
+            {summary.spare}
           </div>
         </div>
         <div className="col-span-2 sm:col-span-1 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3.5">
-          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Cadangan</div>
-          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-blue-700 dark:text-blue-400">
-            {summary.spare}
+          <div className="text-[11px] font-medium text-slate-500 dark:text-slate-400">Rusak/Dihapuskan</div>
+          <div className="mt-1 text-2xl font-bold font-mono tabular-nums text-red-700 dark:text-red-400">
+            {summary.rusak}
           </div>
         </div>
       </div>
@@ -385,15 +440,15 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           </select>
 
           <select
-            value={conditionFilter}
-            onChange={(e) => setConditionFilter(e.target.value)}
-            aria-label="Filter kondisi aset"
+            value={lifecycleFilter}
+            onChange={(e) => setLifecycleFilter(e.target.value)}
+            aria-label="Filter status siklus hidup aset"
             className="min-h-[42px] px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs sm:text-sm"
           >
-            <option value="ALL">Semua Kondisi</option>
-            {ASSET_CONDITIONS.map((c) => (
-              <option key={c} value={c}>
-                {c}
+            <option value="ALL">Semua Status</option>
+            {ASSET_LIFECYCLE_STATUSES.map((s) => (
+              <option key={s} value={s}>
+                {s}
               </option>
             ))}
           </select>
@@ -405,8 +460,45 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
             className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 text-xs sm:text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
           >
             <QrCode className="w-4 h-4 shrink-0" />
-            <span>Cetak QR Massal</span>
+            <span>Label Brother</span>
           </button>
+
+          <button
+            type="button"
+            disabled={filtered.length === 0}
+            onClick={() => setBulkA4Assets(filtered)}
+            className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 text-xs sm:text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+          >
+            <Printer className="w-4 h-4 shrink-0" />
+            <span>Cetak Stiker A4</span>
+          </button>
+
+          {canExportCSV && (
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={() => exportAssetsToCSV(filtered, ticketCountByAsset)}
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 disabled:opacity-50 text-xs sm:text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap cursor-pointer"
+            >
+              <Download className="w-4 h-4 shrink-0" />
+              <span>CSV ({filtered.length})</span>
+            </button>
+          )}
+
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowArchived((v) => !v)}
+              className={`min-h-[42px] inline-flex items-center gap-1.5 px-3 rounded-xl border text-xs sm:text-sm font-medium whitespace-nowrap cursor-pointer ${
+                showArchived
+                  ? 'border-amber-400 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300'
+                  : 'border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700'
+              }`}
+            >
+              <Archive className="w-4 h-4 shrink-0" />
+              <span>{showArchived ? 'Aktif' : `Arsip (${archivedCount})`}</span>
+            </button>
+          )}
 
           <button
             type="button"
@@ -447,6 +539,8 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           {filtered.map((asset) => {
             const photoSrc = resolveAssetDisplayPhoto(asset);
             const tCount = ticketCountByAsset.get(asset.id) || 0;
+            const lcStatus = resolveAssetLifecycleStatus(asset);
+            const maintDue = getMaintenanceDueStatus(asset);
             return (
               <div
                 key={asset.id}
@@ -463,11 +557,13 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                 </div>
                 <div className="p-4 flex-1 flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200 truncate">
                       {asset.asset_code}
                     </span>
-                    <span className={`font-semibold ${getConditionTextClass(asset.condition)}`}>
-                      {asset.condition}
+                    <span
+                      className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap shrink-0 ${getLifecycleBadgeClass(lcStatus)}`}
+                    >
+                      {lcStatus}
                     </span>
                   </div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100 leading-snug line-clamp-2">
@@ -480,6 +576,22 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                   {asset.serial_number && (
                     <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
                       S/N: {asset.serial_number}
+                    </div>
+                  )}
+                  {(asset.is_archived || maintDue) && (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {asset.is_archived && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                          <Archive className="w-2.5 h-2.5" />
+                          Arsip
+                        </span>
+                      )}
+                      {maintDue && (
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-semibold ${maintDue.className}`}>
+                          <Wrench className="w-2.5 h-2.5" />
+                          {maintDue.label}
+                        </span>
+                      )}
                     </div>
                   )}
 
@@ -646,11 +758,36 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Kondisi
+                    Status Siklus Hidup
+                  </label>
+                  <select
+                    value={lifecycleStatus}
+                    onChange={(e) => {
+                      const nextLc = e.target.value as AssetLifecycleStatus;
+                      setLifecycleStatus(nextLc);
+                      setCondition(lifecycleStatusToCondition(nextLc));
+                    }}
+                    className="w-full min-h-[42px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
+                  >
+                    {ASSET_LIFECYCLE_STATUSES.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Detail Kondisi Teknis
                   </label>
                   <select
                     value={condition}
-                    onChange={(e) => setCondition(e.target.value as AssetCondition)}
+                    onChange={(e) => {
+                      const nextCond = e.target.value as AssetCondition;
+                      setCondition(nextCond);
+                      setLifecycleStatus(conditionToLifecycleStatus(nextCond));
+                    }}
                     className="w-full min-h-[42px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm"
                   >
                     {ASSET_CONDITIONS.map((c) => (
@@ -702,6 +839,62 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
                     onChange={(e) => setWarrantyUntil(e.target.value)}
                     className="w-full min-h-[42px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-sm font-mono"
                   />
+                </div>
+
+                <div className="sm:col-span-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 p-3.5 space-y-3">
+                  <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-slate-200">
+                    <Wrench className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                    <span>Jadwal &amp; Catatan Maintenance Berkala (Opsional)</span>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        Interval (Hari)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={maintenanceIntervalDays}
+                        onChange={(e) => setMaintenanceIntervalDays(e.target.value)}
+                        placeholder="mis. 90"
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        Maintenance Terakhir
+                      </label>
+                      <input
+                        type="date"
+                        value={lastMaintenanceAt}
+                        onChange={(e) => setLastMaintenanceAt(e.target.value)}
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                        Jadwal Berikutnya
+                      </label>
+                      <input
+                        type="date"
+                        value={nextMaintenanceDate}
+                        onChange={(e) => setNextMaintenanceDate(e.target.value)}
+                        className="w-full min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs font-mono"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400 mb-1">
+                      Catatan Maintenance
+                    </label>
+                    <input
+                      type="text"
+                      value={maintenanceNotes}
+                      onChange={(e) => setMaintenanceNotes(e.target.value)}
+                      placeholder="Contoh: Bersihkan head printer, cek kipas & paste termal..."
+                      className="w-full min-h-[38px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                    />
+                  </div>
                 </div>
 
                 <div className="sm:col-span-2">
@@ -979,6 +1172,10 @@ export const AssetsView: React.FC<AssetsViewProps> = ({
           setQrAsset(null);
           setBatchQRAssets(null);
         }}
+      />
+      <BulkQRA4PrintModal
+        assets={bulkA4Assets}
+        onClose={() => setBulkA4Assets(null)}
       />
       <LightboxModal
         items={lightboxItems}

@@ -1,17 +1,26 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
+  Archive,
+  ArchiveRestore,
   Check,
   Copy,
   Edit3,
   Image as ImageIcon,
   QrCode,
+  Send,
   Trash2,
+  Wrench,
   X,
   ZoomIn,
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
-import { getConditionTextClass, resolveAssetDisplayPhoto } from '../lib/assetPresets';
+import {
+  getLifecycleBadgeClass,
+  getMaintenanceDueStatus,
+  resolveAssetDisplayPhoto,
+  resolveAssetLifecycleStatus,
+} from '../lib/assetPresets';
 import { formatDateTimeID } from '../lib/exportUtils';
 import { isSafeImageUrl } from '../lib/imageCompress';
 import {
@@ -39,8 +48,23 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   onReportIssue,
   onSelectTicket,
 }) => {
-  const { assets, assetHistory, tickets, can, changeAssetCondition, deleteAsset, pushToast } = useApp();
+  const {
+    assets,
+    assetHistory,
+    tickets,
+    can,
+    isAdmin,
+    isOnline,
+    changeAssetCondition,
+    deleteAsset,
+    archiveAsset,
+    restoreAsset,
+    addAssetScanNote,
+    pushToast,
+  } = useApp();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [scanNote, setScanNote] = useState('');
+  const [savingNote, setSavingNote] = useState(false);
   const [copiedField, setCopiedField] = useState<'code' | 'sn' | null>(null);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [customLightboxItems, setCustomLightboxItems] = useState<LightboxItem[] | null>(null);
@@ -113,6 +137,9 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   if (!assetId || !asset) return null;
 
   const photoSrc = resolveAssetDisplayPhoto(asset);
+  const lifecycleStatus = resolveAssetLifecycleStatus(asset);
+  const maintDue = getMaintenanceDueStatus(asset);
+  const hasLinkedTickets = linkedTickets.length > 0;
   const canEdit = can('assets', 'edit') || can('scan_asset', 'edit');
   const canDelete = can('assets', 'delete');
   const canLog = can('quick_log', 'create');
@@ -120,6 +147,18 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
   const handleDelete = async () => {
     const ok = await deleteAsset(asset.id);
     if (ok) onClose();
+  };
+
+  const handleSaveScanNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!scanNote.trim() || savingNote) return;
+    setSavingNote(true);
+    try {
+      const ok = await addAssetScanNote({ asset, note: scanNote });
+      if (ok) setScanNote('');
+    } finally {
+      setSavingNote(false);
+    }
   };
 
   return (
@@ -152,9 +191,17 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
               <span aria-hidden="true">·</span>
               <span>{asset.category}</span>
               <span aria-hidden="true">·</span>
-              <span className={`font-semibold ${getConditionTextClass(asset.condition)}`}>
-                {asset.condition}
+              <span
+                className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${getLifecycleBadgeClass(lifecycleStatus)}`}
+              >
+                {lifecycleStatus}
               </span>
+              {asset.is_archived && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-slate-300 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 text-[10px] font-semibold text-slate-600 dark:text-slate-300">
+                  <Archive className="w-2.5 h-2.5" />
+                  Diarsipkan
+                </span>
+              )}
             </div>
             <h2 className="mt-0.5 text-base sm:text-lg font-bold text-slate-900 dark:text-slate-50 leading-snug">
               {asset.name}
@@ -204,35 +251,61 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
             )}
           </div>
 
-          {canDelete && (
-            confirmDelete ? (
-              <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
+            {isAdmin && (
+              asset.is_archived ? (
                 <button
                   type="button"
-                  onClick={() => void handleDelete()}
-                  className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium cursor-pointer"
+                  onClick={() => void restoreAsset(asset.id)}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-emerald-300 dark:border-emerald-800 bg-emerald-50 dark:bg-emerald-950/40 text-xs font-semibold text-emerald-700 dark:text-emerald-300 cursor-pointer"
                 >
-                  Ya, Hapus
+                  <ArchiveRestore className="w-3.5 h-3.5" />
+                  <span>Pulihkan</span>
                 </button>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => setConfirmDelete(false)}
-                  className="min-h-[34px] px-2.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs cursor-pointer"
+                  onClick={async () => {
+                    const ok = await archiveAsset(asset.id);
+                    if (ok) onClose();
+                  }}
+                  className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 text-xs font-semibold text-amber-800 dark:text-amber-300 cursor-pointer"
                 >
-                  Batal
+                  <Archive className="w-3.5 h-3.5" />
+                  <span>Arsipkan</span>
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(true)}
-                className="min-h-[36px] inline-flex items-center gap-1 px-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Hapus</span>
-              </button>
-            )
-          )}
+              )
+            )}
+            {canDelete && !hasLinkedTickets && (
+              confirmDelete ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleDelete()}
+                    className="min-h-[34px] px-2.5 rounded-md bg-red-600 hover:bg-red-700 text-white text-xs font-medium cursor-pointer"
+                  >
+                    Ya, Hapus
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmDelete(false)}
+                    className="min-h-[34px] px-2.5 rounded-md border border-slate-300 dark:border-slate-700 text-xs cursor-pointer"
+                  >
+                    Batal
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(true)}
+                  className="min-h-[36px] inline-flex items-center gap-1 px-2 text-xs font-medium text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 rounded-lg cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hapus</span>
+                </button>
+              )
+            )}
+          </div>
         </div>
 
         {/* Scrollable Content */}
@@ -356,6 +429,71 @@ export const AssetDetailDrawer: React.FC<AssetDetailDrawerProps> = ({
                 </div>
               )}
             </div>
+          </section>
+
+          {hasLinkedTickets && canDelete && (
+            <div className="rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+              Aset ini memiliki <strong>{linkedTickets.length} riwayat tiket</strong> sehingga dilindungi dari hapus permanen. Gunakan tombol <strong>Arsipkan</strong> (Admin IT) atau ubah status menjadi <strong>Rusak/Dihapuskan</strong>.
+            </div>
+          )}
+
+          {/* Maintenance Schedule Card */}
+          <section className="rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-950/40 p-4 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <Wrench className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Jadwal &amp; Catatan Maintenance Berkala</span>
+              </h3>
+              {maintDue && (
+                <span className={`px-2 py-0.5 rounded-md border text-[10px] font-semibold ${maintDue.className}`}>
+                  {maintDue.label}
+                </span>
+              )}
+            </div>
+            <dl className="grid grid-cols-3 gap-3 text-xs">
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Interval</dt>
+                <dd className="mt-0.5 font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {asset.maintenance_interval_days ? `${asset.maintenance_interval_days} hari` : '-'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Terakhir</dt>
+                <dd className="mt-0.5 font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {asset.last_maintenance_at || '-'}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-slate-500 dark:text-slate-400">Berikutnya</dt>
+                <dd className="mt-0.5 font-mono font-medium text-slate-900 dark:text-slate-100">
+                  {asset.next_maintenance_date || '-'}
+                </dd>
+              </div>
+            </dl>
+            {asset.maintenance_notes && (
+              <p className="text-xs text-slate-600 dark:text-slate-300 whitespace-pre-line border-t border-slate-200 dark:border-slate-800 pt-2">
+                {asset.maintenance_notes}
+              </p>
+            )}
+            {canEdit && (
+              <form onSubmit={handleSaveScanNote} className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center gap-2">
+                <input
+                  type="text"
+                  value={scanNote}
+                  onChange={(e) => setScanNote(e.target.value)}
+                  placeholder={isOnline ? 'Tambah catatan inspeksi / maintenance...' : 'Offline: catatan akan masuk antrean lokal...'}
+                  className="flex-1 min-h-[36px] px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs"
+                />
+                <button
+                  type="submit"
+                  disabled={!scanNote.trim() || savingNote}
+                  className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer shrink-0"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Simpan</span>
+                </button>
+              </form>
+            )}
           </section>
 
           {/* Linked Tickets */}

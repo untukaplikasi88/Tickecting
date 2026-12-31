@@ -4,6 +4,10 @@ import sqlRealtimeMigrationRaw from '../../supabase/migrations/003_realtime_and_
 import sqlMasterDataMigrationRaw from '../../supabase/migrations/004_master_data_categories_divisions.sql?raw';
 import sqlUsernameAuthMigrationRaw from '../../supabase/migrations/005_username_auth_and_password_reset.sql?raw';
 import sqlSettingsAuditMigrationRaw from '../../supabase/migrations/006_app_settings_and_audit_logs.sql?raw';
+import sqlRbacUserRoleMigrationRaw from '../../supabase/migrations/007_rbac_user_role_and_ticket_rls.sql?raw';
+import sqlStrictTicketStatusMigrationRaw from '../../supabase/migrations/008_strict_ticket_status_open_lock_rls.sql?raw';
+import sqlAssetTicketAuditMigrationRaw from '../../supabase/migrations/009_asset_ticket_resolution_audit_logs.sql?raw';
+import sqlSlaLifecycleArchiveMigrationRaw from '../../supabase/migrations/010_sla_lifecycle_maintenance_soft_archive.sql?raw';
 
 export const SUPABASE_SQL_MIGRATION = sqlMigrationRaw;
 export const SUPABASE_ASSETS_SQL_MIGRATION = sqlAssetsMigrationRaw;
@@ -11,3 +15,7 @@ export const SUPABASE_REALTIME_HARDENING_SQL_MIGRATION = sqlRealtimeMigrationRaw
 export const SUPABASE_MASTER_DATA_SQL_MIGRATION = sqlMasterDataMigrationRaw;
 export const SUPABASE_USERNAME_AUTH_SQL_MIGRATION = sqlUsernameAuthMigrationRaw;
 export const SUPABASE_SETTINGS_AUDIT_SQL_MIGRATION = sqlSettingsAuditMigrationRaw;
+export const SUPABASE_RBAC_USER_ROLE_SQL_MIGRATION = sqlRbacUserRoleMigrationRaw;
+export const SUPABASE_STRICT_TICKET_STATUS_SQL_MIGRATION = sqlStrictTicketStatusMigrationRaw;
+export const SUPABASE_ASSET_TICKET_AUDIT_SQL_MIGRATION = sqlAssetTicketAuditMigrationRaw;
+export const SUPABASE_SLA_LIFECYCLE_ARCHIVE_SQL_MIGRATION = sqlSlaLifecycleArchiveMigrationRaw;

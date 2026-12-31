@@ -273,6 +273,14 @@ export function buildDefaultDemoSnapshot(): LocalStoreSnapshot {
       is_system: true,
       created_at: d(30),
     },
+    {
+      id: 'role-user',
+      slug: 'user',
+      name: 'User / Karyawan',
+      description: 'Hanya dapat membuat, mengedit (status Open/Pending), dan membatalkan tiket miliknya sendiri.',
+      is_system: true,
+      created_at: d(30),
+    },
   ];
 
   const mkPerm = (
@@ -304,6 +312,7 @@ export function buildDefaultDemoSnapshot(): LocalStoreSnapshot {
     mkPerm('role-admin', 'master_data', true, true, true, true, true),
     mkPerm('role-admin', 'users', true, true, true, true, true),
     mkPerm('role-admin', 'roles', true, true, true, true, true),
+    mkPerm('role-admin', 'shift_schedule', true, true, true, true, true),
     mkPerm('role-admin', 'settings', true, true, true, true, true),
 
     mkPerm('role-tech', 'dashboard', true, false, false, false, true),
@@ -315,6 +324,7 @@ export function buildDefaultDemoSnapshot(): LocalStoreSnapshot {
     mkPerm('role-tech', 'master_data', false, false, false, false, false),
     mkPerm('role-tech', 'users', false, false, false, false, false),
     mkPerm('role-tech', 'roles', false, false, false, false, false),
+    mkPerm('role-tech', 'shift_schedule', true, false, false, false, true),
     mkPerm('role-tech', 'settings', true, false, false, false, false),
 
     mkPerm('role-supervisor', 'dashboard', true, false, false, false, true),
@@ -326,7 +336,20 @@ export function buildDefaultDemoSnapshot(): LocalStoreSnapshot {
     mkPerm('role-supervisor', 'master_data', false, false, false, false, false),
     mkPerm('role-supervisor', 'users', false, false, false, false, false),
     mkPerm('role-supervisor', 'roles', false, false, false, false, false),
+    mkPerm('role-supervisor', 'shift_schedule', true, false, false, false, true),
     mkPerm('role-supervisor', 'settings', true, false, false, false, false),
+
+    mkPerm('role-user', 'dashboard', false, false, false, false, false),
+    mkPerm('role-user', 'tickets', true, true, true, true, false),
+    mkPerm('role-user', 'quick_log', true, true, false, false, false),
+    mkPerm('role-user', 'assets', false, false, false, false, false),
+    mkPerm('role-user', 'scan_asset', false, false, false, false, false),
+    mkPerm('role-user', 'asset_reports', false, false, false, false, false),
+    mkPerm('role-user', 'master_data', false, false, false, false, false),
+    mkPerm('role-user', 'users', false, false, false, false, false),
+    mkPerm('role-user', 'roles', false, false, false, false, false),
+    mkPerm('role-user', 'shift_schedule', false, false, false, false, false),
+    mkPerm('role-user', 'settings', false, false, false, false, false),
   ];
 
   const profiles: UserProfile[] = [
@@ -587,9 +610,37 @@ export async function loadLocalSnapshot(): Promise<LocalStoreSnapshot> {
       }
     }
 
+    // Non-destructively backfill missing shift_schedule permissions for cached snapshots
+    let finalPermissions = role_permissions;
+    const shiftBackfill: RolePermission[] = [];
+    for (const r of roles) {
+      const hasShift = finalPermissions.some(
+        (p) => p.role_id === r.id && p.module === 'shift_schedule'
+      );
+      if (!hasShift) {
+        const slug = r.slug.toLowerCase();
+        const isAdmin = slug === 'admin_it';
+        const isStaff = slug === 'technician' || slug === 'supervisor';
+        shiftBackfill.push({
+          id: `perm-${r.id}-shift_schedule`,
+          role_id: r.id,
+          module: 'shift_schedule',
+          can_view: isAdmin || isStaff,
+          can_create: isAdmin,
+          can_edit: isAdmin,
+          can_delete: isAdmin,
+          can_export: isAdmin || isStaff,
+        });
+      }
+    }
+    if (shiftBackfill.length > 0) {
+      finalPermissions = [...finalPermissions, ...shiftBackfill];
+      await putAll(db, 'role_permissions', shiftBackfill);
+    }
+
     return {
       roles,
-      role_permissions,
+      role_permissions: finalPermissions,
       profiles,
       categories: finalCategories,
       divisions: finalDivisions,
