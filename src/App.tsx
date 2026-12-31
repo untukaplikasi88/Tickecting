@@ -309,7 +309,7 @@ const WorkspaceContent: React.FC = () => {
       {mainContent}
       <SplashScreen
         appName={appName}
-        subtitle="Ticketing & Asset Management"
+        subtitle="Ticketing & Asset Operations"
         isReady={isAppReady}
         skip={isAssetScanRoute}
       />

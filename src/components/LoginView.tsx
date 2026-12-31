@@ -74,7 +74,10 @@ export const LoginView: React.FC = () => {
         >
           {/* Logo & Dynamic App Name */}
           <div className="flex flex-col items-center text-center mb-7">
-            <div className="w-12 h-12 rounded-2xl bg-slate-900 dark:bg-blue-600/90 border border-white/20 flex items-center justify-center text-white mb-3.5 shadow-sm">
+            <div
+              data-splash-logo-target="true"
+              className="w-12 h-12 rounded-2xl bg-slate-900 dark:bg-blue-600/90 border border-white/20 flex items-center justify-center text-white mb-3.5 shadow-sm"
+            >
               <ClipboardList className="w-6 h-6" />
             </div>
             <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-50 text-balance">

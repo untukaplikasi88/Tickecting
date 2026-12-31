@@ -573,6 +573,304 @@ html[data-reduced-motion="true"] .itops-splash-title {
   letter-spacing: -0.02em !important;
 }
 
+/* 6 Selectable SplashScreen Preset Transitions */
+
+/* 1. Scale + Fade */
+@keyframes itops-splash-scale-exit-anim {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+.itops-splash-exit-scale-fade {
+  animation: itops-splash-scale-exit-anim 0.48s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 2. Logo Draw (SVG stroke self-draw then color fill) */
+.itops-draw-stroke {
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: itops-draw-dash 0.78s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+.itops-draw-stroke-delay-1 {
+  animation-delay: 0.12s;
+}
+.itops-draw-stroke-delay-2 {
+  animation-delay: 0.24s;
+}
+.itops-draw-stroke-delay-3 {
+  animation-delay: 0.34s;
+}
+@keyframes itops-draw-dash {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes itops-draw-fill-in {
+  0%, 42% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+.itops-draw-fill {
+  animation: itops-draw-fill-in 0.92s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.itops-splash-exit-logo-draw {
+  animation: itops-splash-scale-exit-anim 0.46s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 3. Circular Reveal (radial expanding aperture opening Login from center) */
+@property --itops-reveal-r {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@keyframes itops-circular-aperture {
+  0% {
+    --itops-reveal-r: 0%;
+    opacity: 1;
+  }
+  88% {
+    --itops-reveal-r: 120%;
+    opacity: 1;
+  }
+  100% {
+    --itops-reveal-r: 145%;
+    opacity: 0;
+  }
+}
+.itops-splash-exit-circular-reveal {
+  -webkit-mask-image: radial-gradient(
+    circle var(--itops-reveal-r) at 50% 50%,
+    transparent 98%,
+    #000 100%
+  );
+  mask-image: radial-gradient(
+    circle var(--itops-reveal-r) at 50% 50%,
+    transparent 98%,
+    #000 100%
+  );
+  animation: itops-circular-aperture 0.62s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  will-change: opacity, mask-image, -webkit-mask-image;
+}
+@keyframes itops-circular-ring-expand {
+  0% {
+    opacity: 0.9;
+    transform: translate(-50%, -50%) scale(0.2);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(16);
+  }
+}
+.itops-circular-burst-ring {
+  animation: itops-circular-ring-expand 0.62s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 4. Liquid Fill (rising dual wave fill then upward sweep reveal) */
+@keyframes itops-liquid-rise {
+  0% {
+    transform: translateY(102%);
+  }
+  100% {
+    transform: translateY(2%);
+  }
+}
+@keyframes itops-wave-drift-a {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+@keyframes itops-wave-drift-b {
+  0% {
+    transform: translateX(-50%);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+.itops-liquid-level {
+  animation: itops-liquid-rise 1.05s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform;
+}
+.itops-liquid-level-ready {
+  animation-duration: 0.55s;
+}
+.itops-wave-a {
+  animation: itops-wave-drift-a 2.1s linear infinite;
+  will-change: transform;
+}
+.itops-wave-b {
+  animation: itops-wave-drift-b 2.8s linear infinite;
+  will-change: transform;
+}
+@keyframes itops-liquid-bubble {
+  0% {
+    transform: translateY(16px) scale(0.6);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.7;
+  }
+  100% {
+    transform: translateY(-48px) scale(1.1);
+    opacity: 0;
+  }
+}
+.itops-liquid-bubble {
+  animation: itops-liquid-bubble 1.6s ease-in infinite;
+  will-change: transform, opacity;
+}
+@keyframes itops-splash-liquid-sweep {
+  0% {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-108%);
+    opacity: 0.96;
+  }
+}
+.itops-splash-exit-liquid-fill {
+  animation: itops-splash-liquid-sweep 0.56s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* 5. Shared Element (backdrop fades while logo glides to Login header target) */
+@keyframes itops-shared-backdrop-out {
+  0% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.itops-splash-shared-bg-exit {
+  animation: itops-shared-backdrop-out 0.52s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity;
+}
+.itops-splash-shared-logo {
+  transition: transform 0.54s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease 0.36s;
+  will-change: transform, opacity;
+}
+.itops-splash-shared-copy-exit {
+  opacity: 0 !important;
+  transform: translateY(-8px) scale(0.96) !important;
+  transition: opacity 0.24s ease, transform 0.28s cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+
+/* 6. Curtain (wordmark rises cleanly, then brand curtain lifts revealing Login below) */
+@keyframes itops-curtain-text-up {
+  0% {
+    transform: translateY(115%);
+    opacity: 0;
+  }
+  100% {
+    transform: translateY(0%);
+    opacity: 1;
+  }
+}
+.itops-curtain-line {
+  animation: itops-curtain-text-up 0.56s cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: transform, opacity;
+}
+.itops-curtain-line-delay {
+  animation-delay: 0.14s;
+}
+@keyframes itops-curtain-lift {
+  0% {
+    transform: translateY(0%);
+  }
+  100% {
+    transform: translateY(-102%);
+  }
+}
+.itops-splash-exit-curtain {
+  animation: itops-curtain-lift 0.54s cubic-bezier(0.76, 0, 0.24, 1) forwards;
+  box-shadow: 0 24px 80px rgba(2, 6, 23, 0.72);
+  will-change: transform;
+}
+
+/* Reduced-motion safe fallback for all 6 splash presets */
+@keyframes itops-splash-reduced-fade {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .itops-splash-exit-scale-fade,
+  .itops-splash-exit-logo-draw,
+  .itops-splash-exit-circular-reveal,
+  .itops-splash-exit-liquid-fill,
+  .itops-splash-exit-curtain {
+    animation: itops-splash-reduced-fade 0.16s ease forwards !important;
+    mask-image: none !important;
+    -webkit-mask-image: none !important;
+  }
+  .itops-wave-a,
+  .itops-wave-b,
+  .itops-liquid-bubble,
+  .itops-circular-burst-ring {
+    display: none !important;
+  }
+  .itops-draw-stroke {
+    stroke-dashoffset: 0 !important;
+  }
+  .itops-draw-fill {
+    opacity: 1 !important;
+  }
+  .itops-liquid-level {
+    transform: translateY(2%) !important;
+  }
+  .itops-curtain-line {
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+html[data-reduced-motion="true"] .itops-splash-exit-scale-fade,
+html[data-reduced-motion="true"] .itops-splash-exit-logo-draw,
+html[data-reduced-motion="true"] .itops-splash-exit-circular-reveal,
+html[data-reduced-motion="true"] .itops-splash-exit-liquid-fill,
+html[data-reduced-motion="true"] .itops-splash-exit-curtain {
+  animation: itops-splash-reduced-fade 0.16s ease forwards !important;
+  mask-image: none !important;
+  -webkit-mask-image: none !important;
+}
+html[data-reduced-motion="true"] .itops-wave-a,
+html[data-reduced-motion="true"] .itops-wave-b,
+html[data-reduced-motion="true"] .itops-liquid-bubble,
+html[data-reduced-motion="true"] .itops-circular-burst-ring {
+  display: none !important;
+}
+html[data-reduced-motion="true"] .itops-draw-stroke {
+  stroke-dashoffset: 0 !important;
+}
+html[data-reduced-motion="true"] .itops-draw-fill {
+  opacity: 1 !important;
+}
+html[data-reduced-motion="true"] .itops-liquid-level {
+  transform: translateY(2%) !important;
+}
+html[data-reduced-motion="true"] .itops-curtain-line {
+  transform: none !important;
+  opacity: 1 !important;
+}
+
 /* Hidden on screen; only revealed when printing Brother P-touch labels */
 #itops-label-print-sheet {
   display: none;
